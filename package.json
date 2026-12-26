@@ -1,0 +1,45 @@
+{
+  "name": "zhixu-mind-map",
+  "productName": "枝序",
+  "version": "1.0.0",
+  "private": true,
+  "description": "枝序本地思维导图编辑器",
+  "main": "desktop/main.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "desktop": "electron .",
+    "desktop:mac": "electron-builder --mac --arm64 --x64",
+    "desktop:win": "electron-builder --win --x64",
+    "test:desktop": "node tests/desktop.cjs",
+    "test": "node --test tests/model.test.cjs tests/server.test.cjs && node tests/browser.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "build": {
+    "appId": "app.zhixu.mindmap",
+    "artifactName": "Zhixu-${version}-${arch}.${ext}",
+    "files": [
+      "desktop/main.mjs",
+      "server.mjs",
+      "index.html",
+      "styles.css",
+      "model.js",
+      "annotations.js",
+      "map-export.js",
+      "app.js"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": "dmg"
+    },
+    "win": {
+      "target": "nsis"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright": "1.60.0"
+  }
+}

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171a20">
+  <title>枝序</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="model.js" defer></script>
+  <script src="annotations.js" defer></script>
+  <script src="map-export.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <img id="reload-preview" data-storage-key="zhixu.reload-preview.v1" alt="" aria-hidden="true" decoding="sync" hidden>
+  <script>
+    (() => {
+      if (performance.getEntriesByType("navigation")[0]?.type !== "reload" || !location.hash) return;
+      const preview = document.getElementById("reload-preview");
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(preview.dataset.storageKey));
+        if (saved?.hash !== location.hash || !saved.src?.startsWith("data:image/svg+xml,")) return;
+        preview.addEventListener("error", () => { preview.hidden = true; }, { once: true });
+        preview.src = saved.src;
+        preview.hidden = false;
+        document.title = saved.title;
+      } catch {
+        // The editor can start without a cached frame.
+      }
+    })();
+  </script>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-map" viewBox="0 0 24 24"><rect x="3" y="8.5" width="6" height="7" rx="1.4"/><rect x="16" y="3" width="5" height="5" rx="1.2"/><rect x="16" y="16" width="5" height="5" rx="1.2"/><path d="M9 12h3m4-6.5h-2a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="m9 5-5 5 5 5m-5-5h10a5 5 0 0 1 0 10h-2"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></symbol>
+    <symbol id="i-child" viewBox="0 0 24 24">
+      <rect x="2" y="4" width="10" height="6" rx="2" stroke-dasharray="2.5 2.8" opacity=".65"/>
+      <rect x="12" y="14" width="10" height="6" rx="2"/>
+      <path d="M7 10v5a2 2 0 0 0 2 2h3"/>
+    </symbol>
+    <symbol id="i-sibling" viewBox="0 0 24 24">
+      <rect x="7" y="4" width="10" height="6" rx="2" stroke-dasharray="2.5 2.8" opacity=".65"/>
+      <rect x="7" y="14" width="10" height="6" rx="2"/>
+      <path d="M12 10v4"/>
+    </symbol>
+    <symbol id="i-relation" viewBox="0 0 24 24">
+      <circle cx="6" cy="5" r="3"/>
+      <path d="M9 5h3a4 4 0 0 1 1.8 7.6l-2.8 1.5a2.6 2.6 0 0 0 1.2 4.9H15"/>
+      <circle cx="18" cy="19" r="3"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m-4-4 4 4 4-4m-11 3v5h14v-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  </svg>
+  <main id="library-home" class="library-home" aria-labelledby="library-heading" aria-busy="true" hidden>
+    <div class="library-content">
+      <div class="library-heading-row">
+        <h1 id="library-heading" tabindex="-1">我的导图</h1>
+        <div class="library-create">
+          <button class="button quiet" type="button" id="library-example" disabled>从示例新建</button>
+          <button class="button quiet" type="button" id="library-import" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>导入 JSON</button>
+          <button class="button primary" type="button" id="library-blank" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新建导图</button>
+        </div>
+      </div>
+      <div class="library-tools">
+        <div class="library-filters">
+          <div class="library-tabs" role="group" aria-label="导图库分类">
+            <button class="button" type="button" id="library-maps" aria-pressed="true">最近编辑</button>
+            <button class="button" type="button" id="library-trash" aria-pressed="false">回收站</button>
+          </div>
+          <button class="button quiet danger" type="button" id="library-empty-trash" hidden>清空回收站</button>
+        </div>
+        <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="library-query" type="search" aria-label="搜索导图名称" placeholder="搜索导图名称" maxlength="60" autocomplete="off"></label>
+      </div>
+      <p class="library-count" id="library-count" role="status">正在加载导图…</p>
+      <ul class="library-list" id="library-list"></ul>
+      <p class="library-empty" id="library-empty" hidden></p>
+      <p class="library-hint" id="library-warning" role="status" hidden></p>
+    </div>
+  </main>
+  <input id="file-input" type="file" accept=".json,application/json" hidden>
+  <template id="library-map-icon"><span class="library-map-icon" aria-hidden="true"><svg class="icon"><use href="#i-map"/></svg></span></template>
+  <div class="workspace" id="workspace" hidden>
+    <main id="board" class="board" tabindex="-1" aria-label="思维导图画布" aria-keyshortcuts="Control+A Meta+A">
+      <div class="editor-controls" id="editor-controls">
+        <div class="editor-document" role="group" aria-label="当前导图">
+          <button class="button icon-only" id="open-library" type="button" title="返回我的导图" aria-label="打开我的导图"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+          <input id="document-title" aria-label="导图名称" title="点击修改导图名称" maxlength="60" autocomplete="off">
+          <button class="button tool icon-only" id="undo" type="button" title="撤销" aria-label="撤销"><svg class="icon"><use href="#i-undo"/></svg></button>
+          <button class="button tool icon-only" id="redo" type="button" title="重做" aria-label="重做"><svg class="icon"><use href="#i-redo"/></svg></button>
+        </div>
+        <div class="canvas-toolbar" id="node-tools" role="group" aria-label="节点工具">
+          <button class="button tool icon-only" id="add-child" type="button" aria-label="添加子主题" aria-keyshortcuts="Tab" data-hint-title="子主题" data-hint-key="Tab" data-hint-description="为选中的主题添加子主题"><svg class="icon" aria-hidden="true"><use href="#i-child"/></svg></button>
+          <button class="button tool icon-only" id="add-sibling" type="button" aria-label="添加同级主题" aria-keyshortcuts="Enter" data-hint-title="同级主题" data-hint-key="Enter" data-hint-description="在选中主题后添加同级主题"><svg class="icon" aria-hidden="true"><use href="#i-sibling"/></svg></button>
+          <button class="button tool icon-only" id="add-relation" type="button" aria-label="关系线" aria-pressed="false" data-hint-title="关系线" data-hint-description="在两个主题之间添加关系线"><svg class="icon" aria-hidden="true"><use href="#i-relation"/></svg></button>
+          <span class="tool-divider"></span>
+          <button class="button tool icon-only" id="open-map-settings" type="button" aria-label="导图设置" aria-expanded="false" aria-controls="map-settings" data-hint-title="导图设置" data-hint-description="调整导图布局、连线和主题"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+        </div>
+        <div class="tool-hint" id="tool-hint" role="tooltip" hidden>
+          <div class="tool-hint-heading"><strong id="tool-hint-title"></strong><kbd id="tool-hint-key" hidden></kbd></div>
+          <span class="tool-hint-description" id="tool-hint-description"></span>
+        </div>
+        <div class="file-actions" role="group" aria-label="文件操作">
+          <button class="button icon-only" id="save-backup" type="button" aria-label="导出备份" title="导出备份" hidden><svg class="icon"><use href="#i-download"/></svg></button>
+          <button class="button" id="import-map" type="button" title="导入 JSON" aria-label="导入 JSON"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span>导入</span></button>
+          <button class="button primary" id="export-map" type="button" title="导出导图" aria-label="导出导图"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>导出</span></button>
+        </div>
+        <section id="relation-settings" class="map-settings relation-settings editor-dialog" aria-labelledby="annotation-heading" hidden>
+          <div class="map-settings-heading">
+            <h2 id="annotation-heading">编辑关系线</h2>
+            <button class="button icon-only" id="close-relation-settings" type="button" aria-label="关闭关系线设置"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+          </div>
+          <p class="annotation-scope" id="annotation-scope"></p>
+          <label for="annotation-label">标签</label>
+          <input id="annotation-label" type="text" maxlength="120" autocomplete="off">
+          <div class="relation-fields">
+            <div>
+              <label for="annotation-color">颜色</label>
+              <select id="annotation-color"></select>
+            </div>
+            <div>
+              <label for="annotation-style">线型</label>
+              <select id="annotation-style"></select>
+            </div>
+          </div>
+          <div class="editor-actions">
+            <button class="button danger" type="button" id="remove-annotation">删除关系线</button>
+          </div>
+        </section>
+        <section id="map-settings" class="map-settings" aria-labelledby="map-settings-heading" hidden>
+          <div class="map-settings-heading">
+            <h2 id="map-settings-heading">导图设置</h2>
+            <button class="button icon-only" id="close-map-settings" aria-label="关闭导图设置"><svg class="icon"><use href="#i-close"/></svg></button>
+          </div>
+          <div id="settings-categories" class="settings-categories" role="group" aria-label="设置分类">
+            <button class="button" type="button" data-category="layout" aria-controls="layout-settings" aria-pressed="true">布局</button>
+            <button class="button" type="button" data-category="lines" aria-controls="line-settings" aria-pressed="false">连线样式</button>
+            <button class="button" type="button" data-category="themes" aria-controls="appearance-settings" aria-pressed="false">主题</button>
+          </div>
+          <div id="layout-settings" class="layout-settings">
+            <label for="settings-layout">展开方向</label>
+            <select id="settings-layout"><option value="right">向右展开</option><option value="balanced">双侧布局</option></select>
+          </div>
+          <div id="line-settings" hidden>
+            <p class="line-style-scope" id="line-style-scope">应用到整张导图</p>
+            <div id="line-style-options" class="line-style-options" role="group" aria-labelledby="line-style-scope"></div>
+          </div>
+          <div id="appearance-settings" hidden>
+            <div id="theme-options" class="theme-options" role="group" aria-label="导图主题"></div>
+            <fieldset class="appearance-controls">
+              <legend>画布外观</legend>
+              <div class="appearance-row">
+                <label for="appearance-background">背景色</label>
+                <input id="appearance-background" type="color">
+                <button class="button quiet" id="reset-background" type="button">用主题色</button>
+              </div>
+              <label class="appearance-row" for="appearance-grid"><span>显示网格</span><input id="appearance-grid" type="checkbox"></label>
+              <label class="appearance-slider" for="appearance-horizontal">水平间距 <output id="appearance-horizontal-value"></output></label>
+              <input id="appearance-horizontal" type="range">
+              <label class="appearance-slider" for="appearance-vertical">垂直间距 <output id="appearance-vertical-value"></output></label>
+              <input id="appearance-vertical" type="range">
+              <button class="button quiet" id="reset-appearance" type="button">恢复默认外观</button>
+            </fieldset>
+          </div>
+        </section>
+      </div>
+      <span id="save-status" role="status"><span id="save-text">正在加载…</span></span>
+      <div id="world" class="world">
+        <svg id="connections" class="connections" width="1" height="1" aria-hidden="true"></svg>
+        <svg id="annotations" class="connections map-annotations" width="1" height="1" role="group" aria-label="关系线"></svg>
+        <svg id="relation-preview" class="connections relation-preview" width="1" height="1" aria-hidden="true" hidden>
+          <path id="relation-preview-line" vector-effect="non-scaling-stroke"/>
+          <path id="relation-preview-arrow" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <div id="nodes" class="nodes"></div>
+        <div id="drag-preview" class="drag-preview" aria-hidden="true" hidden></div>
+        <svg id="drop-cue" class="connections drop-cue" width="1" height="1" aria-hidden="true" hidden>
+          <path vector-effect="non-scaling-stroke"/>
+          <rect rx="3" vector-effect="non-scaling-stroke"/>
+        </svg>
+      </div>
+      <div id="marquee" class="marquee" aria-hidden="true" hidden></div>
+      <div id="context-actions" class="context-actions" role="group" aria-label="右键操作" hidden>
+        <button class="button" id="context-free">自由节点</button>
+        <button class="button" id="context-tidy" aria-keyshortcuts="Control+Shift+U Meta+Shift+U">一键整理<kbd class="shortcut" aria-hidden="true">⌘/Ctrl+Shift+U</kbd></button>
+        <button class="button" id="context-copy" aria-keyshortcuts="Control+C Meta+C">复制分支<kbd class="shortcut" aria-hidden="true">⌘/Ctrl+C</kbd></button>
+        <button class="button" id="context-cut" aria-keyshortcuts="Control+X Meta+X">剪切分支<kbd class="shortcut" aria-hidden="true">⌘/Ctrl+X</kbd></button>
+        <button class="button" id="context-paste" aria-keyshortcuts="Control+V Meta+V">粘贴分支<kbd class="shortcut" aria-hidden="true">⌘/Ctrl+V</kbd></button>
+        <button class="button" id="context-child" aria-keyshortcuts="Tab">添加子主题<kbd class="shortcut" aria-hidden="true">Tab</kbd></button>
+        <button class="button" id="context-auto-width" hidden>恢复自动宽度</button>
+        <button class="button" id="context-collapse" hidden>折叠分支</button>
+        <button class="button danger" id="context-delete" aria-keyshortcuts="Backspace Delete">删除选中主题<kbd class="shortcut" aria-hidden="true">Delete</kbd></button>
+        <button class="button" id="context-relation">添加关系线</button>
+      </div>
+      <div class="board-footer">
+        <div class="zoom-controls" id="canvas-zoom" role="group" aria-label="画布视图">
+          <button class="button icon-only" id="center-root" type="button" aria-label="回到中心主题" title="回到中心主题"><svg class="icon"><use href="#i-map"/></svg></button>
+          <button class="button icon-only" id="zoom-out" title="缩小（⌘/Ctrl + −）" aria-label="缩小" aria-keyshortcuts="Meta+- Control+-"><svg class="icon"><use href="#i-minus"/></svg></button>
+          <button class="button zoom-number" id="zoom-reset" title="重置为 100%（⌘/Ctrl + 0）" aria-label="重置为 100%" aria-keyshortcuts="Meta+0 Control+0">100%</button>
+          <button class="button icon-only" id="zoom-in" title="放大（⌘/Ctrl + ＋）" aria-label="放大" aria-keyshortcuts="Meta+= Control+= Meta+Shift+= Control+Shift+="><svg class="icon"><use href="#i-plus"/></svg></button>
+        </div>
+      </div>
+    </main>
+  </div>
+  <dialog id="library-rename" class="editor-dialog" aria-labelledby="library-rename-heading">
+    <form id="library-rename-form">
+      <h2 id="library-rename-heading">重命名导图</h2>
+      <label for="library-title">新名称</label>
+      <input id="library-title" required maxlength="60" autocomplete="off">
+      <div class="editor-actions">
+        <button class="button quiet" type="button" id="library-rename-cancel">取消</button>
+        <button class="button primary" type="submit">保存名称</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="trash-delete" aria-labelledby="trash-delete-heading" aria-describedby="trash-delete-message">
+    <form id="trash-delete-form">
+      <h2 id="trash-delete-heading">永久删除</h2>
+      <p id="trash-delete-message"></p>
+      <div class="editor-actions">
+        <button class="button quiet" type="button" id="trash-delete-cancel" autofocus>取消</button>
+        <button class="button danger-confirm" type="submit" id="trash-delete-confirm">永久删除</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="map-search" class="map-search" aria-labelledby="map-search-heading">
+    <button class="button icon-only dialog-close" id="close-map-search" type="button" aria-label="关闭查找"><svg class="icon"><use href="#i-close"/></svg></button>
+    <h2 id="map-search-heading">查找与替换</h2>
+    <label for="search-query">查找主题名称和备注</label>
+    <input id="search-query" type="search" maxlength="160" autocomplete="off" autofocus>
+    <label><input id="search-branch" type="checkbox"> 仅查找打开查找时选中的分支</label>
+    <div class="search-navigation">
+      <button class="button quiet" id="search-previous" type="button" disabled>上一个</button>
+      <button class="button quiet" id="search-next" type="button" disabled>下一个</button>
+      <button class="button quiet" id="search-locate" type="button" disabled>定位当前结果</button>
+    </div>
+    <label for="search-replacement">替换为</label>
+    <div class="search-replacement">
+      <input id="search-replacement" type="text" maxlength="2000" autocomplete="off">
+      <button class="button quiet" id="replace-current" type="button" disabled>替换当前项</button>
+      <button class="button quiet" id="replace-all" type="button" disabled>全部替换</button>
+    </div>
+    <details id="replace-preview" hidden><summary id="replace-preview-heading"></summary><ul id="replace-preview-list"></ul></details>
+    <p id="search-status" class="search-status" role="status"></p>
+    <ul id="search-results" class="search-results" aria-label="查找结果"></ul>
+  </dialog>
+  <dialog id="export-dialog" aria-labelledby="export-heading">
+    <form method="dialog">
+      <button class="button icon-only dialog-close" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+      <h2 id="export-heading">导出导图</h2>
+      <div class="export-options">
+        <button class="button quiet" id="export-json">JSON 源文件</button>
+        <button class="button primary" id="export-png">PNG 图片</button>
+        <button class="button quiet" id="export-svg">SVG 矢量图</button>
+        <button class="button quiet" id="export-markdown">Markdown 大纲</button>
+        <button class="button quiet" id="export-pdf">PDF 打印</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="print-preview" aria-labelledby="print-heading">
+    <form method="dialog">
+      <button class="button icon-only dialog-close" aria-label="关闭打印预览"><svg class="icon"><use href="#i-close"/></svg></button>
+      <h2 id="print-heading">打印预览</h2>
+      <div id="print-image"></div>
+      <button class="button primary" type="button" id="print-map">打印 / 另存 PDF</button>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
