@@ -25,6 +25,15 @@ function trackReady(page) {
   }
 }
 
+function libraryRow(home, title) {
+  return home.locator(".library-row").filter({ has: home.page().getByText(title, { exact: true }) });
+}
+
+async function libraryAction(home, title, action) {
+  await libraryRow(home, title).click({ button: "right" });
+  await home.getByRole("button", { name: `${action} ${title}`, exact: true }).click();
+}
+
 async function withServer(fn, { isolated = false } = {}) {
   if (!isolated && process.env.APP_URL) {
     const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : null;
@@ -269,6 +278,38 @@ async function testAppearanceAndExports(browser, baseUrl) {
     const md = (await download("Markdown 大纲")).toString("utf8");
     assert.ok(md.startsWith("# 规划 \\<方案\\> &amp; 检查\n"));
     assert.match(md, /  - 督办立项\n    - 起草督办事项/);
+    const collapse = button("收起「督办立项」的子节点");
+    const toggleOpacity = (toggle) => toggle.evaluate((node) => getComputedStyle(node).opacity);
+    await page.mouse.move(2, 2);
+    assert.equal(await toggleOpacity(collapse), "0");
+    const anchor = await collapse.evaluate((node) => {
+      const trunk = document.querySelector(`#connections .connection-trunk[data-id="${node.dataset.id}"] path`);
+      const [, , y, , x] = trunk.getAttribute("d").split(" ");
+      return [parseFloat(node.style.left) - Number(x), parseFloat(node.style.top) - Number(y)];
+    });
+    assert.deepEqual(anchor, [0, 0]);
+    await collapse.hover();
+    assert.equal(await toggleOpacity(collapse), "1");
+    await page.mouse.move(2, 2);
+    assert.equal(await toggleOpacity(collapse), "0");
+    await collapse.hover();
+    await collapse.click();
+    const expand = button("展开「督办立项」的子节点");
+    await page.mouse.move(2, 2);
+    assert.equal(await toggleOpacity(expand), "1");
+    assert.equal(await expand.textContent(), "2");
+    const badgeStyle = await expand.evaluate((node) => {
+      const badge = getComputedStyle(node);
+      const stub = getComputedStyle(node, "::after");
+      return [badge.width === badge.height, badge.borderTopLeftRadius, badge.borderTopColor === stub.backgroundColor,
+        parseFloat(stub.width) > 0];
+    });
+    assert.deepEqual(badgeStyle, [true, "50%", true, true]);
+    assert.ok(await button("起草督办事项").isHidden());
+    await expand.press("Space");
+    assert.ok(await button("起草督办事项").isVisible());
+    await page.mouse.move(2, 2);
+    assert.equal(await toggleOpacity(collapse), "1");
     const expandedConnections = await page.locator("#connections path").evaluateAll(
       (paths) => paths.map((path) => path.getAttribute("d"))
     );
@@ -358,6 +399,18 @@ async function runMainFlow(browser, baseUrl) {
     const root = topic("文公系统");
     const firstBranch = topic("督办立项");
     const lastBranch = topic("督办监控");
+    await page.getByRole("button", { name: "收起「文公系统」的子节点", exact: true }).click();
+    const expandRoot = page.getByRole("button", { name: "展开「文公系统」的子节点", exact: true });
+    assert.equal(await expandRoot.textContent(), "14");
+    assert.equal(await expandRoot.getAttribute("aria-expanded"), "false");
+    assert.ok(await firstBranch.isHidden());
+    assert.equal(await connectionLines.count(), 0);
+    await page.reload();
+    assert.ok(await expandRoot.isVisible());
+    assert.ok(await firstBranch.isHidden());
+    await expandRoot.press("Space");
+    assert.ok(await firstBranch.isVisible());
+    assert.equal(await connectionLines.count(), 14);
     assert.ok((await lastBranch.boundingBox()).x > (await root.boundingBox()).x);
     const settingsTrigger = page.getByRole("button", { name: "导图设置", exact: true });
     const lineCategory = page.getByRole("button", { name: "连线样式", exact: true });
@@ -469,7 +522,9 @@ async function runMainFlow(browser, baseUrl) {
       (await page.locator(".topic").all()).map((node) => node.evaluate(sideGapDifference))
     );
     assert.ok(automaticGaps.every((difference) => difference < 0.1));
-    const textScreenshot = () => rootFrame.screenshot({ style: ".topic { outline: none !important; }" });
+    const textScreenshot = () => rootFrame.screenshot({
+      style: ".topic { outline: none !important; } #connections { visibility: hidden; }",
+    });
     for (const value of ["编辑完成", "  第一行\n第二行  \n", "长文字和 English 混排 ".repeat(6)]) {
       await root.dblclick();
       await editor.fill(value);
@@ -577,18 +632,30 @@ async function runMainFlow(browser, baseUrl) {
     await board.press("0");
     assert.equal(await page.locator("#zoom-reset").textContent(), initialZoom);
     const beforePan = await canvasTransform();
+    const grid = page.locator("#board-grid");
+    const gridBeforePan = await grid.boundingBox();
     await page.mouse.move(80, 160);
     await page.mouse.down();
-    await page.mouse.move(139, 181);
+    await page.mouse.move(139, 181, { steps: 12 });
     await page.mouse.up();
     const afterPan = await canvasTransform();
-    assert.notEqual(afterPan, beforePan);
+    assert.deepEqual(await grid.boundingBox(), gridBeforePan);
+    assert.equal(await grid.evaluate((node) => getComputedStyle(node).transform), "none");
+    await world.evaluate((node, before) => {
+      const start = new DOMMatrixReadOnly(before);
+      const end = new DOMMatrixReadOnly(node.style.transform);
+      if (Math.abs(end.e - start.e - 59) >= 0.001 || Math.abs(end.f - start.f - 21) >= 0.001 || end.a !== start.a) {
+        throw new Error(`左键平移应移动 (59, 21) 并保持缩放，实际移动 (${end.e - start.e}, ${end.f - start.f})`);
+      }
+    }, beforePan);
     await page.reload();
     assert.equal(await canvasTransform(), afterPan);
-    const viewTransform = () => world.evaluate((node) => {
-      const { a, e, f } = new DOMMatrixReadOnly(node.style.transform);
-      return { zoom: a, x: e, y: f };
-    });
+    const viewTransform = () => world.evaluate((node) => new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        const { a, e, f } = new DOMMatrixReadOnly(node.style.transform);
+        resolve({ zoom: a, x: e, y: f });
+      });
+    }));
     await page.keyboard.press("Meta+0");
     assert.equal((await viewTransform()).zoom, 1);
     await page.keyboard.press("Meta+Equal");
@@ -652,6 +719,30 @@ async function runMainFlow(browser, baseUrl) {
     assert.ok(Math.abs(afterTrackpadPan.y - (beforeTrackpadPan.y + 35)) < 0.001);
     assert.equal(afterTrackpadPan.zoom, beforeTrackpadPan.zoom);
 
+    const burst = await world.evaluate((node) => new Promise((resolve) => {
+      const before = new DOMMatrixReadOnly(node.style.transform);
+      let frameUpdates = 0;
+      const observer = new MutationObserver((records) => { frameUpdates += records.length; });
+      observer.observe(node, { attributes: true, attributeFilter: ["style"] });
+      for (let i = 0; i < 12; i += 1) {
+        node.dispatchEvent(new WheelEvent("wheel", {
+          bubbles: true, cancelable: true, deltaX: 2, deltaY: -3,
+        }));
+      }
+      const immediateUpdates = observer.takeRecords().length;
+      requestAnimationFrame(() => {
+        const after = new DOMMatrixReadOnly(node.style.transform);
+        frameUpdates += observer.takeRecords().length;
+        observer.disconnect();
+        resolve({ immediateUpdates, frameUpdates, x: after.e - before.e, y: after.f - before.f });
+      });
+    }));
+    assert.equal(burst.immediateUpdates, 0);
+    assert.equal(burst.frameUpdates, 1);
+    assert.ok(Math.abs(burst.x + 24) < 0.001);
+    assert.ok(Math.abs(burst.y - 36) < 0.001);
+    const afterWheelBurst = await viewTransform();
+
     const gesture = (type, scale) => world.evaluate((node, { type, scale }) => {
       const event = new MouseEvent(type, {
         bubbles: true, cancelable: true, clientX: 139, clientY: 181
@@ -665,16 +756,18 @@ async function runMainFlow(browser, baseUrl) {
     assert.equal(await gesture("gesturestart", 1), false);
     assert.equal(await gesture("gesturechange", 1.25), false);
     const afterPinchOut = await viewTransform();
-    assert.ok(Math.abs(afterPinchOut.zoom - afterTrackpadPan.zoom * 1.25) < 0.00001);
-    assert.ok(Math.abs(afterPinchOut.x - (anchorX + (afterTrackpadPan.x - anchorX) * 1.25)) < 0.001);
-    assert.ok(Math.abs(afterPinchOut.y - (anchorY + (afterTrackpadPan.y - anchorY) * 1.25)) < 0.001);
+    assert.ok(Math.abs(afterPinchOut.zoom - afterWheelBurst.zoom * 1.25) < 0.00001);
+    assert.ok(Math.abs(afterPinchOut.x - (anchorX + (afterWheelBurst.x - anchorX) * 1.25)) < 0.001);
+    const expectedPinchY = anchorY + (afterWheelBurst.y - anchorY) * 1.25;
+    assert.ok(Math.abs(afterPinchOut.y - expectedPinchY) < 0.002,
+      `捏合后的 Y 坐标应为 ${expectedPinchY}，实际为 ${afterPinchOut.y}`);
     await wheel({ deltaY: -80, ctrlKey: true });
     assert.deepEqual(await viewTransform(), afterPinchOut);
     assert.equal(await gesture("gesturechange", 0.8), false);
-    assert.ok(Math.abs((await viewTransform()).zoom - afterTrackpadPan.zoom * 0.8) < 0.00001);
+    assert.ok(Math.abs((await viewTransform()).zoom - afterWheelBurst.zoom * 0.8) < 0.00001);
     assert.equal(await gesture("gestureend", 0.75), false);
     const afterPinchEnd = await viewTransform();
-    assert.ok(Math.abs(afterPinchEnd.zoom - afterTrackpadPan.zoom * 0.75) < 0.00001);
+    assert.ok(Math.abs(afterPinchEnd.zoom - afterWheelBurst.zoom * 0.75) < 0.00001);
     await wheel({ deltaY: -80, ctrlKey: true });
     assert.ok((await viewTransform()).zoom > afterPinchEnd.zoom);
 
@@ -1278,24 +1371,57 @@ async function runMainFlow(browser, baseUrl) {
     await themeCategory.click();
     assert.equal(await themeButton("经典夜色").getAttribute("aria-pressed"), "true");
     const backgrounds = new Set([originalBackground]);
-    for (const name of ["暖纸", "松林", "雾蓝"]) {
+    const themes = [
+      ["暖黄方格", "outline"], ["暗夜粉彩", "underline"], ["清新绿意", "plain"],
+      ["晴蓝描边", "outline"], ["深空渐变", "flat"], ["政务汇报", "card"],
+    ];
+    const themeGroup = page.getByRole("group", { name: "导图主题" });
+    assert.equal(await themeGroup.getByRole("button").count(), themes.length + 1);
+    const detail = board.locator(".topic[data-level='2']").first();
+    async function downloadThemeSvg() {
+      const svg = (await download("SVG 矢量图")).toString("utf8");
+      await settingsTrigger.click();
+      return svg;
+    }
+    for (const [name, shape] of themes) {
       await themeButton(name).click();
       assert.equal(await themeButton(name).getAttribute("aria-pressed"), "true");
       backgrounds.add(await background());
       assert.notEqual(await rootFill(), initialThemeFill);
       assert.notDeepEqual(await strokes(), initialThemeStroke);
-      assert.deepEqual(await paths(), originalPaths);
+      assert.equal(await detail.getAttribute("data-shape"), shape);
+      assert.equal(await board.evaluate((node) => node.classList.contains("square-grid")), name === "暖黄方格");
+      const gradient = await board.evaluate((node) => getComputedStyle(node).backgroundImage);
+      assert.equal(gradient.startsWith("linear-gradient"), name === "深空渐变");
+      if (shape === "underline") {
+        assert.notDeepEqual(await paths(), originalPaths);
+        const underline = await detail.evaluate((node) => getComputedStyle(node).borderBottomColor);
+        const svg = await downloadThemeSvg();
+        assert.ok(svg.includes(`stroke="${underline}"`));
+      } else {
+        assert.deepEqual(await paths(), originalPaths);
+      }
+      if (name === "暖黄方格") {
+        assert.match(await downloadThemeSvg(), /fill="url\(#map-export-grid\)"/);
+      }
+      if (name === "深空渐变") {
+        assert.match(await downloadThemeSvg(), /fill="url\(#map-export-gradient\)"/);
+        await page.locator("#appearance-background").fill("#224466");
+        assert.equal(await board.evaluate((node) => getComputedStyle(node).backgroundImage), "none");
+        await page.getByRole("button", { name: "用主题色" }).click();
+        assert.equal(await board.evaluate((node) => getComputedStyle(node).backgroundImage), gradient);
+      }
     }
-    assert.equal(backgrounds.size, 4);
-    const mistBackground = await background();
+    assert.equal(backgrounds.size, themes.length + 1);
+    const briefingBackground = await background();
     await page.getByRole("button", { name: "关闭导图设置" }).click();
     await page.getByRole("button", { name: "撤销", exact: true }).click();
-    assert.notEqual(await background(), mistBackground);
+    assert.notEqual(await background(), briefingBackground);
     await page.getByRole("button", { name: "重做", exact: true }).click();
     await page.reload();
-    assert.equal(await background(), mistBackground);
+    assert.equal(await background(), briefingBackground);
     const themedJson = await download("JSON 源文件");
-    assert.deepEqual(JSON.parse(themedJson), { ...beforeTheme, theme: "mist" });
+    assert.deepEqual(JSON.parse(themedJson), { ...beforeTheme, theme: "briefing" });
     const themedPng = await download("PNG 图片");
     const pixel = await page.evaluate(async (source) => {
       const image = new Image();
@@ -1307,7 +1433,7 @@ async function runMainFlow(browser, baseUrl) {
       context.drawImage(image, -8, -8);
       return [...context.getImageData(0, 0, 1, 1).data];
     }, `data:image/png;base64,${themedPng.toString("base64")}`);
-    const expectedChannels = mistBackground.match(/\d+/g).map(Number);
+    const expectedChannels = briefingBackground.match(/\d+/g).map(Number);
     assert.ok(expectedChannels.every((channel, index) => Math.abs(pixel[index] - channel) <= 1));
     assert.equal(pixel[3], 255);
     await createBlankFromEditor(page);
@@ -1315,7 +1441,7 @@ async function runMainFlow(browser, baseUrl) {
     assert.equal(await background(), originalBackground);
     await upload.setInputFiles({ name: "themed.json", mimeType: "application/json", buffer: themedJson });
     await page.getByText("已导入导图。").waitFor();
-    assert.equal(await background(), mistBackground);
+    assert.equal(await background(), briefingBackground);
     console.log("通过：主题预览、配色切换、撤销重做、每张导图独立保存及 JSON、PNG 导出");
 
     {
@@ -1487,7 +1613,8 @@ async function runMainFlow(browser, baseUrl) {
     mobile.on("pageerror", (error) => errors.push(error.message));
     await mobile.goto(baseUrl);
     assert.ok(await mobile.locator("#library-home").evaluate((node) => node.scrollWidth <= node.clientWidth));
-    await mobile.getByRole("button", { name: "从示例新建", exact: true }).tap();
+    const sample = await mobile.evaluate(() => JSON.stringify(MindMap.example()));
+    await mobile.locator("#file-input").setInputFiles({ name: "mobile.json", mimeType: "application/json", buffer: Buffer.from(sample) });
     await mobile.waitForFunction(() => document.querySelectorAll(".topic").length === 15);
     await mobile.getByRole("button", { name: "文公系统", exact: true }).waitFor();
     assert.equal(await mobile.locator(".topic").count(), 15);
@@ -1662,7 +1789,7 @@ async function testFileStorage(browser, baseUrl, dataDir) {
     assert.notEqual(importedFile, initialFile);
 
     await page.locator("#open-library").click();
-    await library.getByRole("button", { name: "复制 导入新文件", exact: true }).click();
+    await libraryAction(library, "导入新文件", "复制");
     await page.waitForFunction(() => document.querySelector('input[aria-label="导图名称"]').value === "导入新文件 副本");
     await waitForFileCount(5);
     const copiedFile = (await jsonFiles()).find((file) => !filesAfterImport.includes(file));
@@ -1670,20 +1797,20 @@ async function testFileStorage(browser, baseUrl, dataDir) {
     assert.equal((await readJson(copiedFile)).title, "导入新文件 副本");
 
     await page.locator("#open-library").click();
-    await library.getByRole("button", { name: "重命名 外部放入", exact: true }).click();
+    await libraryAction(library, "外部放入", "重命名");
     const renameDialog = page.getByRole("dialog", { name: "重命名导图" });
     await renameDialog.getByRole("textbox").fill("外部改名");
     await renameDialog.getByRole("button", { name: "保存名称", exact: true }).click();
     await waitForSavedTitle("external.json", "外部改名");
     await renameDialog.waitFor({ state: "hidden" });
 
-    await library.getByRole("button", { name: "移至回收站 导入新文件 副本", exact: true }).click();
+    await libraryAction(library, "导入新文件 副本", "移至回收站");
     await page.getByText("已移至回收站。").waitFor();
     await waitForFileCount(4);
     assert.ok(!(await jsonFiles()).includes(copiedFile));
     assert.ok((await jsonFiles(path.join(dataDir, ".trash"))).includes(copiedFile));
     await library.getByRole("button", { name: "回收站", exact: true }).click();
-    await library.getByRole("button", { name: "恢复 导入新文件 副本", exact: true }).click();
+    await libraryAction(library, "导入新文件 副本", "恢复");
     await page.getByText("已恢复导图。").waitFor();
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline && (await jsonFiles()).length !== 5) {
@@ -1713,7 +1840,14 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     assert.equal(await page.locator("#workspace").isVisible(), false);
     assert.equal(await page.locator("#library-header").count(), 0);
     assert.equal((await home.boundingBox()).y, 0);
-    assert.ok((await home.getByRole("heading", { name: "我的导图" }).boundingBox()).y <= 32);
+    assert.equal(await home.getByRole("heading", { name: "我的导图" }).count(), 0);
+    assert.equal(await home.getByRole("button", { name: "从示例新建" }).count(), 0);
+    assert.equal(await home.locator('.library-row svg, use[href="#i-map"]').count(), 0);
+    assert.ok(await map("重命名 文公系统").isHidden());
+    await map("文公系统").press("Shift+F10");
+    assert.ok(await map("重命名 文公系统").isVisible());
+    await page.keyboard.press("Escape");
+    assert.ok(await map("重命名 文公系统").isHidden());
     await map("新建导图").click();
     const title = page.getByRole("textbox", { name: "导图名称" });
     await title.fill("首页验收");
@@ -1740,8 +1874,8 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     }, { times: 1 });
     const reloading = page.reload();
     try {
-      await page.waitForFunction(() => document.getElementById("library-heading") && !document.documentElement.dataset.ready);
-      assert.equal(await page.locator("#library-heading").isVisible(), false);
+      await page.waitForFunction(() => document.getElementById("library-home") && !document.documentElement.dataset.ready);
+      assert.equal(await home.isVisible(), false);
       assert.equal(await page.locator("#workspace").isVisible(), false);
       await page.waitForFunction(() => document.getElementById("reload-preview").naturalWidth > 0);
       assert.ok(await preview.isVisible());
@@ -1759,22 +1893,21 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     await page.goBack();
     await map("首页验收").waitFor();
 
-    for (const name of ["移至回收站 文公系统", "移至回收站 首页验收"]) {
-      const action = map(name);
-      await action.click();
-      await action.waitFor({ state: "hidden" });
+    for (const name of ["文公系统", "首页验收"]) {
+      await libraryAction(home, name, "移至回收站");
+      await libraryRow(home, name).waitFor({ state: "hidden" });
     }
     await page.reload();
     await home.getByText("还没有导图，可以新建或导入 JSON。").waitFor();
     await map("回收站").click();
     await page.reload();
     assert.equal(await map("回收站").getAttribute("aria-pressed"), "true");
-    await map("恢复 首页验收").waitFor();
+    await libraryRow(home, "首页验收").waitFor();
     await page.goBack();
     await home.getByText("还没有导图，可以新建或导入 JSON。").waitFor();
     await page.goForward();
-    await map("恢复 首页验收").click();
-    await map("恢复 首页验收").waitFor({ state: "hidden" });
+    await libraryAction(home, "首页验收", "恢复");
+    await libraryRow(home, "首页验收").waitFor({ state: "hidden" });
     await map("最近编辑").click();
     await page.reload();
     assert.equal(await map("最近编辑").getAttribute("aria-pressed"), "true");
@@ -1786,28 +1919,36 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
 
     await map("回收站").click();
     const confirmation = page.locator("#trash-delete");
-    const deleteExample = map("永久删除 文公系统");
-    await deleteExample.click();
+    await libraryAction(home, "文公系统", "永久删除");
     assert.match(await confirmation.textContent(), /文公系统/);
     assert.ok(await confirmation.getByRole("button", { name: "取消" }).evaluate((button) => button === document.activeElement));
     await confirmation.getByRole("button", { name: "取消" }).click();
-    assert.ok(await map("恢复 文公系统").isVisible());
-    await deleteExample.click();
+    assert.ok(await libraryRow(home, "文公系统").isVisible());
+    await libraryAction(home, "文公系统", "永久删除");
     await confirmation.getByRole("button", { name: "永久删除", exact: true }).click();
-    await deleteExample.waitFor({ state: "detached" });
+    await libraryRow(home, "文公系统").waitFor({ state: "detached" });
     assert.ok(await map("清空回收站").isHidden());
 
     await map("最近编辑").click();
-    await map("从示例新建").click();
+    await map("新建导图").click();
+    await title.fill("文公系统");
+    await title.press("Enter");
     await page.getByRole("button", { name: "打开我的导图" }).click();
+    const sort = home.getByRole("combobox", { name: "排序" });
+    const visibleTitles = () => home.locator(".library-entry-details strong").allTextContents();
+    assert.deepEqual(await visibleTitles(), ["文公系统", "首页验收"]);
+    await sort.selectOption("name");
+    assert.deepEqual(await visibleTitles(), ["首页验收", "文公系统"]);
+    await sort.selectOption("modified");
+    assert.deepEqual(await visibleTitles(), ["文公系统", "首页验收"]);
     for (const name of ["文公系统", "首页验收"]) {
-      const action = map(`移至回收站 ${name}`);
-      await action.click();
-      await action.waitFor({ state: "hidden" });
+      await libraryAction(home, name, "移至回收站");
+      await libraryRow(home, name).waitFor({ state: "hidden" });
     }
     await map("回收站").click();
     await search.fill("首页验收");
-    assert.ok(await map("恢复 文公系统").isHidden());
+    assert.ok(await libraryRow(home, "文公系统").isHidden());
+    await map("回收站").click({ button: "right" });
     await map("清空回收站").click();
     assert.match(await confirmation.textContent(), /2 (个文件|张导图)/);
     await confirmation.getByRole("button", { name: "永久删除全部" }).click();
@@ -2144,12 +2285,19 @@ async function testGroupDragAndEdgePan(browser, baseUrl) {
     assert.deepEqual(await currentRoot(), root);
 
     const beforePan = await viewPosition();
+    const grid = page.locator("#board-grid");
+    const gridBeforePan = await grid.boundingBox();
     const boardBox = await page.locator("#board").boundingBox();
     const centerX = boardBox.x + boardBox.width / 2;
     const centerY = boardBox.y + boardBox.height / 2;
     await startDrag();
+    await page.mouse.move(centerX, centerY, { steps: 8 });
+    await page.locator("#drag-preview").waitFor();
+    assert.deepEqual(await viewPosition(), beforePan);
+    assert.deepEqual(await grid.boundingBox(), gridBeforePan);
     await page.mouse.move(boardBox.x + boardBox.width - 8, centerY, { steps: 8 });
     await page.waitForFunction((beforeX) => new DOMMatrixReadOnly(document.querySelector("#world").style.transform).e < beforeX - 40, beforePan.x);
+    assert.deepEqual(await grid.boundingBox(), gridBeforePan);
     assert.equal(await page.locator(".topic.reparent-source").count(), 2);
     assert.ok(await page.locator("#drag-preview[data-group]").isVisible());
     await page.mouse.move(centerX, boardBox.y + 8);
@@ -2220,9 +2368,125 @@ async function testGroupDragAndEdgePan(browser, baseUrl) {
   }
 }
 
+async function testLargeMapEditingAndDragging(browser, baseUrl) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  trackReady(page);
+  const node = (id, text, children = []) => ({ id, text, note: "", color: 0, side: "right", children });
+  const root = node("large-root", "中心主题", [
+    node("large-source", "拖动分支", [node("large-leaf", "末级主题")]),
+    node("large-target", "放置分支"),
+  ]);
+  const free = Array.from({ length: 248 }, (_, index) => ({
+    x: 420 + (index % 12) * 150,
+    y: (Math.floor(index / 12) - 10) * 42,
+    node: node(`large-free-${index}`, `备注 ${index}`, [node(`large-child-${index}`, "子主题")]),
+  }));
+  const relations = [{ id: "large-relation", from: root.id, to: "large-target", label: "跨主题说明", style: "curved", color: 2 }];
+  const topic = (id) => page.locator(`.topic[data-id="${id}"]`);
+  const board = page.locator("#board");
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.goto(baseUrl);
+    await page.locator("#file-input").setInputFiles({
+      name: "large-map.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ version: 1, title: "大图性能测试", layout: "right", root, free, relations })),
+    });
+    await topic(root.id).waitFor();
+    assert.equal(await page.locator(".topic").count(), 500);
+    await topic(root.id).dblclick();
+    const textarea = page.getByRole("textbox", { name: "编辑主题名称" });
+    const edit = await textarea.evaluate((input) => {
+      const unrelatedLine = document.querySelector('.connection[data-id="large-child-0"] path');
+      const relation = document.querySelector('.map-annotation[data-id="large-relation"]');
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+      const measured = new Set();
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+        ...descriptor,
+        get() {
+          if (this.classList.contains("topic")) measured.add(this.dataset.id);
+          return descriptor.get.call(this);
+        },
+      });
+      try {
+        input.value = `改过的中心主题\n${"中文 English ".repeat(8)}`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return {
+          measured: [...measured],
+          sameLine: unrelatedLine === document.querySelector('.connection[data-id="large-child-0"] path'),
+          sameRelation: relation === document.querySelector('.map-annotation[data-id="large-relation"]'),
+        };
+      } finally {
+        Object.defineProperty(HTMLElement.prototype, "offsetWidth", descriptor);
+      }
+    });
+    assert.deepEqual(edit, { measured: [root.id], sameLine: true, sameRelation: true });
+    await textarea.press("Escape");
+    assert.equal(await topic(root.id).locator("span").textContent(), root.text);
+
+    const source = await topic("large-source").boundingBox();
+    const target = await topic("large-target").boundingBox();
+    const end = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+    await board.evaluate((node) => {
+      node.addEventListener("pointerdown", (event) => { node.dataset.testPointer = event.pointerId; }, { once: true });
+    });
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y);
+    await page.locator("#drop-cue").waitFor({ state: "visible" });
+    const hitTests = await board.evaluate((node, point) => new Promise((resolve) => {
+      const original = document.elementFromPoint;
+      let calls = 0;
+      document.elementFromPoint = function (...args) {
+        calls += 1;
+        return original.apply(this, args);
+      };
+      for (let i = 0; i < 12; i += 1) {
+        node.dispatchEvent(new PointerEvent("pointermove", {
+          bubbles: true, pointerId: Number(node.dataset.testPointer), isPrimary: true,
+          pointerType: "mouse", buttons: 1, clientX: point.x, clientY: point.y,
+        }));
+      }
+      const immediate = calls;
+      requestAnimationFrame(() => {
+        document.elementFromPoint = original;
+        resolve({ immediate, frame: calls });
+      });
+    }), end);
+    assert.deepEqual(hitTests, { immediate: 0, frame: 1 });
+    await page.evaluate(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+      const measured = new Set();
+      window.finishDropMeasurements = () => {
+        Object.defineProperty(HTMLElement.prototype, "offsetWidth", descriptor);
+        return [...measured].sort();
+      };
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+        ...descriptor,
+        get() {
+          if (this.classList.contains("topic")) measured.add(this.dataset.id);
+          return descriptor.get.call(this);
+        },
+      });
+    });
+    await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => window.finishDropMeasurements()), ["large-leaf", "large-source"]);
+    await page.locator("#board[data-drop-motion]").waitFor({ state: "detached" });
+    const sourceLevel = () => topic("large-source").getAttribute("data-level");
+    assert.equal(await sourceLevel(), "2");
+    await page.getByRole("button", { name: "撤销", exact: true }).click();
+    assert.equal(await sourceLevel(), "1");
+    assert.deepEqual(errors, []);
+    console.log("通过：500 节点只测量正在编辑的主题、复用连线、连续拖动事件按帧命中检测及落点撤销");
+  } finally {
+    await page.close();
+  }
+}
+
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
+    await withServer((baseUrl) => testLargeMapEditingAndDragging(browser, baseUrl), { isolated: true });
     await withServer((baseUrl) => testAnnotationsAndRemovedUi(browser, baseUrl));
     await withServer((baseUrl) => testAppearanceAndExports(browser, baseUrl));
     await withServer((baseUrl) => runMainFlow(browser, baseUrl));

@@ -11,7 +11,7 @@ const parse = (document) => model.parse(JSON.stringify(document));
 test("外观覆盖随导图保存，旧导图和默认间距兼容", () => {
   const document = model.example();
   assert.equal(model.appearanceFor(parse(document)).horizontalGap, 44);
-  document.theme = "mist";
+  document.theme = "briefing";
   document.appearance = { background: "#224466", grid: false, horizontalGap: 96, verticalGap: 34 };
   assert.equal(JSON.stringify(parse(document).appearance), JSON.stringify(document.appearance));
   const entries = model.index(document.root);
@@ -87,6 +87,15 @@ test("旧导图沿用经典主题，已保存的主题支持 JSON 往返", () =>
     assert.equal(model.themeFor(parse(document)), theme);
     assert.equal(theme.colors.length, model.colors.length);
   }
+  const original = { ...document, appearance: { background: "#224466", grid: false } };
+  delete original.theme;
+  for (const theme of ["mist", "paper", "forest"]) {
+    assert.equal(JSON.stringify(parse({ ...original, theme })), JSON.stringify(parse(original)));
+  }
+  assert.equal(model.appearanceFor({ theme: "midnight" }).grid, false);
+  assert.equal(model.appearanceFor({ theme: "midnight", appearance: { grid: true } }).grid, true);
+  assert.equal(model.appearanceFor({ theme: "midnight" }).gradient.length, 3);
+  assert.equal(model.appearanceFor({ theme: "midnight", appearance: { background: "#224466" } }).gradient, undefined);
   document.theme = "constructor";
   assert.throws(() => parse(document), /主题预设无效/);
 });
@@ -377,7 +386,7 @@ test("一键整理清除偏移并规范根分支方向，重复调用无变化",
 test("一键整理按画面顺序排列自由节点，按子树高度对齐并保持其他字段", () => {
   const document = model.blank();
   document.title = "整理测试";
-  document.theme = "mist";
+  document.theme = "briefing";
   document.lineStyle = "elbow";
   document.appearance = { horizontalGap: 60, verticalGap: 20 };
   const first = model.topic("主分支一");
