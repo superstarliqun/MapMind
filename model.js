@@ -16,47 +16,114 @@ const MindMap = (() => {
       name: "经典夜色", background: "#171a20", grid: "#4c50605e",
       primaryInk: "#231d2b", labelBackground: "#252336", labelInk: "#f0eef7", colors,
     },
-    mist: {
-      name: "雾蓝", background: "#eef4fb", grid: "#7e9ab638",
-      primaryInk: "#18334b", labelBackground: "#f8fbff", labelInk: "#18334b",
-      colors: palette("#25435a", [
-        ["靛蓝", "#b5d2f7", "#567fb3", "#e0ecfa"],
-        ["青瓷", "#b4dedb", "#4c8d88", "#e2f1ef"],
-        ["薄紫", "#d3ccef", "#7b6ba6", "#ece8f8"],
-        ["湖蓝", "#aedcec", "#4d8ca5", "#dff0f7"],
-        ["烟粉", "#ebcadd", "#a26b8c", "#f7e7ef"],
-        ["银蓝", "#c5d1e4", "#668099", "#e7edf5"],
+    briefing: {
+      name: "政务汇报", background: "#fffdf9", grid: "#a58c7340", showGrid: false,
+      root: { solid: "#83232e", ink: "#ffffff" },
+      primaryInk: "#ffffff", labelBackground: "#fffaf2", labelInk: "#422a27",
+      colors: palette("#29272a", [
+        ["绛红", "#912d39", "#912d39", "#fcf2f1"],
+        ["朱砂", "#9f343c", "#9f343c", "#fbefee"],
+        ["藏蓝", "#284465", "#36567b", "#f0f4f8"],
+        ["松墨", "#2e5550", "#3d6863", "#edf5f2"],
+        ["赭金", "#775322", "#9a713d", "#faf3e6"],
+        ["黛青", "#374d60", "#4d677b", "#f0f4f7"],
       ]),
     },
-    paper: {
-      name: "暖纸", background: "#faf3e6", grid: "#aa866f3d",
-      primaryInk: "#422a21", labelBackground: "#fff8ee", labelInk: "#432f24",
-      colors: palette("#4c352a", [
-        ["蜂蜜", "#edc581", "#a57330", "#f9ecd3"],
-        ["陶土", "#e8b5a1", "#a7604b", "#fae7dc"],
-        ["苔绿", "#c8d2aa", "#75854c", "#edf0de"],
-        ["干玫瑰", "#e8c1c5", "#a46473", "#f8e8e9"],
-        ["旧蓝", "#bccfd2", "#597f87", "#e6eff0"],
-        ["肉桂", "#d9b9a3", "#926550", "#f1e5db"],
+    goldenGrid: {
+      name: "暖黄方格", background: "#fdf5dd", grid: "#dec67035", gridStyle: "lines",
+      root: { solid: "#c65706", ink: "#ffffff" },
+      primaryInk: "#18120c", labelBackground: "#fffdf8", labelInk: "#262018",
+      branch: "outline", detail: "outline",
+      colors: palette("#18120c", [
+        ["玫粉", "#fffdf9", "#e63379", "transparent"],
+        ["亮橙", "#fffdf9", "#db6c14", "transparent"],
+        ["金黄", "#fffdf9", "#b78a00", "transparent"],
+        ["翠绿", "#fffdf9", "#15966f", "transparent"],
+        ["靛蓝", "#fffdf9", "#536bea", "transparent"],
+        ["紫罗兰", "#fffdf9", "#8a5ac6", "transparent"],
       ]),
     },
-    forest: {
-      name: "松林", background: "#14241f", grid: "#78a28d3d",
-      primaryInk: "#142b23", labelBackground: "#253931", labelInk: "#eef7ee",
-      colors: palette("#e5f2df", [
-        ["嫩芽", "#c2d78e", "#acc575", "#34422c"],
-        ["松针", "#8dc4a7", "#76b698", "#294538"],
-        ["枝金", "#d9bf84", "#bea25e", "#473e2c"],
-        ["溪水", "#9acccd", "#76aeb4", "#2c4244"],
-        ["石楠", "#c5b3d9", "#b39acb", "#3f374c"],
-        ["暮橙", "#e0ae8b", "#cb956d", "#4a3730"],
+    pastelNight: {
+      name: "暗夜粉彩", background: "#0e101d", grid: "#8b91ba40", showGrid: false,
+      root: { solid: "#e6faff", ink: "#101521" },
+      primaryInk: "#101521", labelBackground: "#23273f", labelInk: "#f8faff",
+      detail: "underline",
+      colors: palette("#f8faff", [
+        ["冰青", "#a4e6e5", "#a4e6e5", "transparent"],
+        ["樱粉", "#f6aaba", "#f6aaba", "transparent"],
+        ["丁香", "#beb5eb", "#beb5eb", "transparent"],
+        ["海沫", "#a7e4da", "#a7e4da", "transparent"],
+        ["冰蓝", "#b0cdf5", "#b0cdf5", "transparent"],
+        ["杏粉", "#f9caaa", "#f9caaa", "transparent"],
       ]),
+    },
+    garden: {
+      name: "清新绿意", background: "#fdfefd", grid: "#70a48b40", showGrid: false,
+      root: { solid: "#105721", ink: "#ffffff" },
+      primaryInk: "#ffffff", labelBackground: "#f6fcf7", labelInk: "#1f4635",
+      detail: "plain",
+      colors: palette("#262d29", [
+        ["橄榄绿", "#527a28", "#6d9842", "transparent"],
+        ["嫩绿", "#597e2d", "#7dae41", "transparent"],
+        ["草木绿", "#267545", "#46a36a", "transparent"],
+        ["青碧", "#007876", "#008f8d", "transparent"],
+        ["湖绿", "#006f81", "#00859a", "transparent"],
+        ["杉绿", "#3e7156", "#5a9476", "transparent"],
+      ]),
+    },
+    aqua: {
+      name: "晴蓝描边", background: "#90d7e8", grid: "#284e7440", showGrid: false,
+      root: { solid: "#232f53", ink: "#ffffff" },
+      primaryInk: "#14223b", labelBackground: "#d6f3fa", labelInk: "#14223b",
+      branch: "outline", detail: "outline", treeEdge: "#232f53",
+      colors: palette("#14223b", [
+        ["靛青", "transparent", "#232f53", "transparent"],
+        ["深莓", "transparent", "#793351", "transparent"],
+        ["藏紫", "transparent", "#513f82", "transparent"],
+        ["墨绿", "transparent", "#225c4a", "transparent"],
+        ["深蓝", "transparent", "#1f5387", "transparent"],
+        ["赭石", "transparent", "#82482c", "transparent"],
+      ]),
+    },
+    midnight: {
+      name: "深空渐变", background: "#080b18", gradient: ["#020304", "#052235", "#19103b"],
+      grid: "#91add140", showGrid: false,
+      root: { solid: "#f5f8fc", ink: "#0e1725" },
+      primaryInk: "#0d1623", labelBackground: "#242b48", labelInk: "#f1f5fc",
+      detail: "flat", treeEdge: "#83bffc",
+      colors: colors.map((color) => ({ ...color, solid: "#83bffc", surface: "#ffffff26", ink: "#f2f5fc" })),
     },
   };
+  const retiredThemes = new Set(["mist", "paper", "forest"]);
   const appearanceDefaults = { horizontalGap: 44, verticalGap: 16, grid: true };
   const appearanceLimits = { horizontalGap: [24, 160], verticalGap: [8, 80] };
-  const themeFor = (doc) => themes[doc.theme ?? defaultTheme];
-  const appearanceFor = (doc) => ({ ...appearanceDefaults, background: themeFor(doc).background, ...doc.appearance });
+  const themeFor = (doc) => Object.hasOwn(themes, doc.theme) ? themes[doc.theme] : themes[defaultTheme];
+
+  function appearanceFor(doc) {
+    const theme = themeFor(doc);
+    return {
+      ...appearanceDefaults, background: theme.background, grid: theme.showGrid ?? appearanceDefaults.grid,
+      ...doc.appearance, gradient: doc.appearance?.background === undefined ? theme.gradient : undefined,
+    };
+  }
+
+  function topicVisual(theme, depth, index) {
+    const color = theme.colors[index];
+    const root = depth === 0 ? theme.root : undefined;
+    const edge = theme.treeEdge ?? color.edge;
+    const shape = depth === 0 ? "solid" : depth === 1 ? theme.branch ?? "solid" : theme.detail ?? "card";
+    const background = {
+      solid: root?.solid ?? color.solid, outline: depth === 1 ? color.solid : color.surface,
+      card: color.surface, flat: color.surface, plain: "transparent", underline: "transparent",
+    }[shape];
+    const border = {
+      solid: background, outline: edge, card: `${edge}65`,
+      flat: "transparent", plain: "transparent", underline: edge,
+    }[shape];
+    const ink = root?.ink ?? (depth < 2 ? theme.primaryInk : color.ink);
+    return { shape, background, border, ink, edge };
+  }
+
   const defaultLineStyle = "rounded";
   const lineStyles = [
     ["arc", "弧形"],
@@ -141,7 +208,7 @@ const MindMap = (() => {
     if (!Array.isArray(free)) throw new Error("自由节点数据无效。");
     const floating = free.map((item) => ({ ...readPosition(item), node: read(item.node, 0) }));
     const result = { version: 1, title: doc.title, layout: doc.layout, lineStyle, root, free: floating };
-    if (doc.theme !== undefined) {
+    if (doc.theme !== undefined && !retiredThemes.has(doc.theme)) {
       if (typeof doc.theme !== "string" || !Object.hasOwn(themes, doc.theme)) throw new Error("导图主题预设无效。");
       result.theme = doc.theme;
     }
@@ -461,7 +528,7 @@ const MindMap = (() => {
   }
 
   return {
-    colors, themes, defaultTheme, themeFor, appearanceFor, appearanceDefaults, appearanceLimits,
+    colors, themes, defaultTheme, themeFor, appearanceFor, topicVisual, appearanceDefaults, appearanceLimits,
     lineStyles, relationStyles, limits, clone, topic, example, blank, parse, index,
     reconcileAnnotations, canReparent, siblingOrder, copyBranches, readClipboard, searchTopics, layout, tidy, edgePath, roundedFork,
   };

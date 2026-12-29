@@ -1,7 +1,7 @@
 {
   "name": "zhixu-mind-map",
   "productName": "枝序",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "枝序本地思维导图编辑器",
   "main": "desktop/main.mjs",

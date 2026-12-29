@@ -10,14 +10,34 @@ const MapExport = (() => {
     return element;
   }
 
-  function svg({ title, bounds, background, connections, nodes, shapes, entries, theme }) {
+  function svg({ title, bounds, appearance, connections, nodes, shapes, entries, theme }) {
     const left = bounds.left - 36;
     const top = bounds.top - 36;
     const width = bounds.right - left + 36;
     const height = bounds.bottom - top + 36;
     const image = svgElement("svg", { width, height, viewBox: `${left} ${top} ${width} ${height}`, role: "img" });
     image.append(svgElement("title", {}, title));
-    image.append(svgElement("rect", { x: left, y: top, width, height, fill: background }));
+    const frame = { x: left, y: top, width, height };
+    const definitions = svgElement("defs", {});
+    let fill = appearance.background;
+    if (appearance.gradient) {
+      const gradient = svgElement("linearGradient", { id: "map-export-gradient", x2: "100%", y2: "100%" });
+      appearance.gradient.forEach((color, index, stops) => gradient.append(svgElement("stop", {
+        offset: index / (stops.length - 1), "stop-color": color,
+      })));
+      definitions.append(gradient);
+      fill = "url(#map-export-gradient)";
+    }
+    image.append(svgElement("rect", { ...frame, fill }));
+    if (appearance.grid && theme.gridStyle === "lines") {
+      const grid = svgElement("pattern", {
+        id: "map-export-grid", x: left, y: top, width: 24, height: 24, patternUnits: "userSpaceOnUse",
+      });
+      grid.append(svgElement("path", { d: "M0 24 V0 H24", fill: "none", stroke: theme.grid, "stroke-width": 2 }));
+      definitions.append(grid);
+      image.append(svgElement("rect", { ...frame, fill: "url(#map-export-grid)" }));
+    }
+    if (definitions.hasChildNodes()) image.prepend(definitions);
     for (const { path, color, strokeWidth } of connections) {
       image.append(svgElement("path", {
         d: path, fill: "none", stroke: color, "stroke-width": strokeWidth, "stroke-linecap": "round",
@@ -27,10 +47,14 @@ const MapExport = (() => {
     MapAnnotations.draw(annotations, shapes, entries, theme, false);
     image.append(annotations);
     for (const node of nodes) {
-      const { x, y, width, height, radius, background, border, color, font, size, weight, left, lineHeight, lines, dashed } = node;
+      const { x, y, width, height, radius, background, border, color, font, size, weight, left, lineHeight, lines, dashed, underline } = node;
       const box = svgElement("rect", { x: x + .5, y: y + .5, width: width - 1, height: height - 1, rx: radius, fill: background, stroke: border });
       if (dashed) box.setAttribute("stroke-dasharray", "4 3");
       image.append(box);
+      if (underline) {
+        const bottom = y + height - 1;
+        image.append(svgElement("path", { d: `M${x} ${bottom} H${x + width}`, stroke: underline }));
+      }
       const text = svgElement("text", {
         fill: color, "font-family": font, "font-size": size, "font-weight": weight, "dominant-baseline": "central",
       });

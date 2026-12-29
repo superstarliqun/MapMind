@@ -2,10 +2,14 @@
 
 const $ = (id) => document.getElementById(id);
 const board = $("board");
+const world = $("world");
 const editorControls = $("editor-controls");
 const canvasControls = ".editor-controls, .board-footer, #context-actions, textarea";
 const libraryHome = $("library-home");
+const libraryContext = $("library-context");
 const nodeLayer = $("nodes");
+const branchToggleLayer = $("branch-toggles");
+const branchToggles = new Map();
 const connections = $("connections");
 const annotationLayer = $("annotations");
 const relationSettings = $("relation-settings");
@@ -22,11 +26,16 @@ const trashRoute = "#library=trash";
 const undoStack = [];
 const redoStack = [];
 const libraryDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+const libraryNameOrder = new Intl.Collator("zh-CN", { numeric: true });
 const view = { x: 0, y: 0, zoom: 1 };
+let viewFrame = null;
+let viewSaveTimer;
+let displayedZoom;
 let library = createEmptyLibrary();
 let activeId = null;
 let listingRevision = 0;
 let renameId;
+let libraryContextTrigger;
 let pendingTrashDeletion;
 let workspace = null;
 let fileMode = false;
@@ -43,6 +52,8 @@ let pendingClipboard;
 let entries;
 let positions;
 let measurements;
+let topicElements = new Map();
+let treeLines = new Map();
 let annotationShapes = [];
 let relationSource;
 let relationTarget;
@@ -351,13 +362,13 @@ function snapshot() {
   return { document: MindMap.clone(workspace), selection, selectedIds: [...selectedIds] };
 }
 
-function change(edit) {
+function change(edit, { nodeMove = false } = {}) {
   const previous = snapshot();
   undoStack.push(previous);
   if (undoStack.length > 50) undoStack.shift();
   redoStack.length = 0;
   edit();
-  if (libraryHome.hidden) render();
+  if (libraryHome.hidden) render({ nodeMove });
   save(true);
   checkpoint(activeId, previous.document);
 }
@@ -373,26 +384,39 @@ function applyHistory(source, destination) {
   save(true);
 }
 
-function render() {
+function gradientBackground(stops) {
+  return stops ? `linear-gradient(to bottom right, ${stops.join(", ")})` : "none";
+}
+
+function render({ nodeMove = false } = {}) {
   if (drag?.mode === "reparent" && drag.moved) clearGesture();
   stopDropMotion();
+  // A committed drag changes positions and ancestry while keeping text and widths.
+  const reuseTopics = nodeMove && !editor && !drag;
+  const previousEntries = entries;
+  const previousMeasurements = measurements;
   entries = MindMap.index(workspace.root, workspace.free);
   const theme = MindMap.themeFor(workspace);
   const appearance = MindMap.appearanceFor(workspace);
-  board.style.setProperty("--map-background", appearance.background);
-  board.style.setProperty("--map-grid", appearance.grid ? theme.grid : "transparent");
+  if (!reuseTopics) {
+    board.style.setProperty("--map-background", appearance.background);
+    board.style.setProperty("--map-gradient", gradientBackground(appearance.gradient));
+    board.style.setProperty("--map-grid", appearance.grid ? theme.grid : "transparent");
+    board.classList.toggle("square-grid", theme.gridStyle === "lines");
+    $("document-title").value = workspace.title;
+    $("settings-layout").value = workspace.layout;
+    document.title = `${workspace.title} · 枝序`;
+  }
   MindMap.reconcileAnnotations(workspace, entries);
   selectedIds = new Set([...selectedIds].filter((id) => entries.has(id)));
   if (!selectedIds.has(selection)) selection = selectedIds.values().next().value ?? null;
-  $("document-title").value = workspace.title;
-  $("settings-layout").value = workspace.layout;
-  document.title = `${workspace.title} · 枝序`;
 
-  const existing = new Map([...nodeLayer.children].map((element) => [element.dataset.id, element]));
+  const existing = topicElements;
   measurements = new Map();
   const rendered = new Map();
   for (const [id, entry] of entries) {
     let button = existing.get(id);
+    const previous = reuseTopics && button ? previousEntries.get(id) : undefined;
     if (!button) {
       button = document.createElement("button");
       button.type = "button";
@@ -406,107 +430,221 @@ function render() {
         handle.setAttribute("aria-hidden", "true");
         button.append(handle);
       }
-      const count = document.createElement("i");
-      count.className = "branch-count";
-      count.setAttribute("aria-hidden", "true");
-      button.append(count);
       nodeLayer.append(button);
     }
-    button.dataset.level = String(entry.depth);
-    button.toggleAttribute("data-free", entry.freeRoot === id);
-    button.toggleAttribute("data-movable", Boolean(entry.parent));
-    const editing = editor?.dataset.id === id;
-    button.classList.toggle("editing", editing);
-    const label = button.firstElementChild;
-    const text = editing ? editor.value : entry.node.text.replace(/\r\n?/g, "\n");
-    label.textContent = text;
-    label.toggleAttribute("data-empty-line", !text || text.endsWith("\n"));
-    setTopicColors(button, entry, theme);
-    const resizeTarget = drag?.resizeTargets?.get(id);
-    const width = resizeTarget?.node === entry.node && drag.widthDelta
-      ? resizedTopicWidth(resizeTarget, drag.widthDelta)
-      : entry.node.width;
-    button.toggleAttribute("data-custom-width", width !== undefined);
-    button.style.setProperty("--topic-width", width === undefined ? "" : `${width}px`);
-    const count = button.querySelector(".branch-count");
-    count.hidden = !entry.node.children.length || !collapsedCanvas.has(id);
-    if (!count.hidden) count.textContent = `+${MindMap.index(entry.node).size - 1}`;
+    const sameDepth = previous?.depth === entry.depth;
+    if (!sameDepth) {
+      const level = String(entry.depth);
+      if (button.dataset.level !== level) button.dataset.level = level;
+    } else {
+      measurements.set(id, previousMeasurements.get(id));
+    }
+    if (!previous) {
+      button.toggleAttribute("data-free", entry.freeRoot === id);
+      button.toggleAttribute("data-movable", Boolean(entry.parent));
+      const editing = editor?.dataset.id === id;
+      button.classList.toggle("editing", editing);
+      setTopicText(button, editing ? editor.value : entry.node.text.replace(/\r\n?/g, "\n"));
+      const resizeTarget = drag?.resizeTargets?.get(id);
+      const width = resizeTarget?.node === entry.node && drag.widthDelta
+        ? resizedTopicWidth(resizeTarget, drag.widthDelta)
+        : entry.node.width;
+      setTopicWidth(button, width);
+    }
+    if (!sameDepth || previous.color !== entry.color) setTopicColors(button, entry, theme);
     rendered.set(id, button);
     existing.delete(id);
   }
   for (const unused of existing.values()) unused.remove();
+  topicElements = rendered;
   for (const [id, element] of rendered) {
-    measurements.set(id, { width: element.offsetWidth, height: element.offsetHeight });
+    if (!measurements.has(id)) measurements.set(id, { width: element.offsetWidth, height: element.offsetHeight });
   }
 
+  layoutTopics(appearance);
+  for (const [id, element] of rendered) {
+    const visible = positions.has(id);
+    if (element.hasAttribute("data-collapsed-descendant") === visible) {
+      element.toggleAttribute("data-collapsed-descendant", !visible);
+    }
+    const tabIndex = visible ? 0 : -1;
+    if (element.tabIndex !== tabIndex) element.tabIndex = tabIndex;
+  }
+  selectedIds = new Set([...selectedIds].filter((id) => positions.has(id)));
+  if (!selectedIds.has(selection)) selection = selectedIds.values().next().value ?? null;
+  if (editor) alignEditor(rendered.get(editor.dataset.id));
+  drawCanvasTree(theme);
+  annotationShapes = MapAnnotations.geometry(workspace, entries, positions);
+  MapAnnotations.draw(annotationLayer, annotationShapes, entries, theme);
+  syncRelationSettings();
+  if (!reuseTopics) {
+    syncLineSettings();
+    syncThemeSettings(theme);
+    syncAppearanceSettings(appearance);
+  }
+  syncSelection();
+}
+
+function setTopicText(topic, text) {
+  const label = topic.firstElementChild;
+  if (label.textContent !== text) label.textContent = text;
+  label.toggleAttribute("data-empty-line", !text || text.endsWith("\n"));
+}
+
+function setTopicWidth(topic, width) {
+  topic.toggleAttribute("data-custom-width", width !== undefined);
+  topic.style.setProperty("--topic-width", width === undefined ? "" : `${width}px`);
+}
+
+function layoutTopics(appearance) {
+  const previous = positions;
   positions = MindMap.layout(workspace.root, measurements, workspace.layout, workspace.free, appearance, collapsedCanvas);
+  for (const [id, { x, y }] of positions) {
+    const element = topicElements.get(id);
+    const old = previous?.get(id);
+    if (old?.x !== x) element.style.left = `${x}px`;
+    if (old?.y !== y) element.style.top = `${y}px`;
+  }
   if (typeof relationSource === "string") {
     if (!positions.has(relationSource)) setRelationMode(undefined);
     else clearRelationPreview();
   }
-  for (const [id, element] of rendered) {
-    const visible = positions.has(id);
-    element.toggleAttribute("data-collapsed-descendant", !visible);
-    element.tabIndex = visible ? 0 : -1;
+}
+
+function syncBranchToggles(paths, theme) {
+  const forks = new Map(paths.filter(({ trunkDirection }) => trunkDirection)
+    .map(({ id, trunkDirection, anchor }) => [`${trunkDirection}:${id}`, anchor]));
+  const { horizontalGap } = MindMap.appearanceFor(workspace);
+  for (const [id, control] of branchToggles) {
+    if (positions.has(id) && entries.get(id).node.children.length) continue;
+    control.remove();
+    branchToggles.delete(id);
   }
-  selectedIds = new Set([...selectedIds].filter((id) => positions.has(id)));
-  if (!selectedIds.has(selection)) selection = selectedIds.values().next().value ?? null;
   for (const [id, box] of positions) {
-    const element = rendered.get(id);
-    element.style.left = `${box.x}px`;
-    element.style.top = `${box.y}px`;
-    if (editor?.dataset.id === id) {
-      const frame = getComputedStyle(element);
-      const label = getComputedStyle(element.firstElementChild);
-      const { left, right } = topicTextInsets(frame, label);
-      Object.assign(editor.style, {
-        left: element.style.left,
-        top: element.style.top,
-        width: frame.width,
-        height: frame.height,
-        paddingBlock: `${(parseFloat(frame.height) - parseFloat(label.height)) / 2}px`,
-        paddingLeft: `${left}px`,
-        paddingRight: `${right}px`,
-        color: frame.color,
-      });
+    const { node, depth, color } = entries.get(id);
+    if (!node.children.length) continue;
+    let control = branchToggles.get(id);
+    if (!control) {
+      control = document.createElement("button");
+      control.type = "button";
+      control.className = "branch-toggle";
+      control.dataset.id = id;
+      branchToggleLayer.append(control);
+      branchToggles.set(id, control);
     }
+    const expanded = !collapsedCanvas.has(id);
+    const count = expanded ? 0 : MindMap.index(node).size - 1;
+    const text = expanded ? "−" : String(count);
+    control.toggleAttribute("data-wide-count", count >= 100);
+    const label = `${expanded ? "收起" : "展开"}「${node.text}」的子节点`;
+    if (control.textContent !== text) control.textContent = text;
+    if (control.getAttribute("aria-expanded") !== String(expanded)) control.setAttribute("aria-expanded", String(expanded));
+    if (control.getAttribute("aria-label") !== label) {
+      control.setAttribute("aria-label", label);
+      control.title = label;
+    }
+    const visibleChildren = node.children.filter((child) => positions.has(child.id));
+    const child = visibleChildren.find(({ id }) => connectionDirection(box, positions.get(id)) === 1) ?? visibleChildren[0];
+    const isCenter = node === workspace.root;
+    const leftOnly = isCenter && workspace.layout === "balanced" && node.children.every(({ side }) => side === "left");
+    const direction = child ? connectionDirection(box, positions.get(child.id)) : (leftOnly ? -1 : 1);
+    const gap = horizontalGap + (isCenter ? 16 : 0);
+    const branchY = theme.detail === "underline" && depth >= 2 ? box.y + box.height - 1 : box.y + box.height / 2;
+    const edgeX = direction === 1 ? box.x + box.width : box.x;
+    let anchor = forks.get(`${direction}:${id}`);
+    if (!anchor && child) {
+      const line = treeLines.get(`0:${child.id}`).firstElementChild;
+      anchor = line.getPointAtLength(Math.min(gap / 2, line.getTotalLength() / 2));
+    }
+    const stub = Math.min(18, gap / 2);
+    const left = `${anchor?.x ?? edgeX + direction * stub}px`;
+    control.toggleAttribute("data-left", direction === -1);
+    control.style.setProperty("--branch-color", theme.treeEdge ?? theme.colors[color].edge);
+    control.style.setProperty("--branch-stub", `${stub}px`);
+    const top = `${anchor?.y ?? branchY}px`;
+    if (control.style.left !== left) control.style.left = left;
+    if (control.style.top !== top) control.style.top = top;
   }
-  drawTreeConnections(treeConnections(theme));
+}
+
+function alignEditor(topic) {
+  if (!topic || !positions.has(editor.dataset.id)) return;
+  const frame = getComputedStyle(topic);
+  const label = getComputedStyle(topic.firstElementChild);
+  const { left, right } = topicTextInsets(frame, label);
+  Object.assign(editor.style, {
+    left: topic.style.left,
+    top: topic.style.top,
+    width: frame.width,
+    height: frame.height,
+    paddingBlock: `${(parseFloat(frame.height) - parseFloat(label.height)) / 2}px`,
+    paddingLeft: `${left}px`,
+    paddingRight: `${right}px`,
+    color: frame.color,
+  });
+}
+
+function relayoutMeasuredTopics(topics) {
+  let changed = false;
+  for (const topic of topics) {
+    const id = topic.dataset.id;
+    const width = topic.offsetWidth;
+    const height = topic.offsetHeight;
+    const previous = measurements.get(id);
+    if (width === previous.width && height === previous.height) continue;
+    measurements.set(id, { width, height });
+    changed = true;
+  }
+  if (!changed) return;
+  layoutTopics(MindMap.appearanceFor(workspace));
+  drawCanvasTree(MindMap.themeFor(workspace));
   annotationShapes = MapAnnotations.geometry(workspace, entries, positions);
-  MapAnnotations.draw(annotationLayer, annotationShapes, entries, theme);
-  syncRelationSettings();
-  syncLineSettings();
-  syncThemeSettings(theme);
-  syncAppearanceSettings(appearance);
-  syncSelection();
+  MapAnnotations.updateGeometry(annotationLayer, annotationShapes);
 }
 
 function setTopicColors(button, entry, theme) {
-  const color = theme.colors[entry.color];
-  const solid = entry.depth < 2;
-  button.style.setProperty("--topic-bg", solid ? color.solid : color.surface);
-  button.style.setProperty("--topic-border", solid ? color.solid : `${color.edge}65`);
-  button.style.setProperty("--topic-ink", solid ? theme.primaryInk : color.ink);
-  button.style.setProperty("--topic-ring", color.edge);
+  const visual = MindMap.topicVisual(theme, entry.depth, entry.color);
+  button.dataset.shape = visual.shape;
+  button.style.setProperty("--topic-bg", visual.background);
+  button.style.setProperty("--topic-border", visual.border);
+  button.style.setProperty("--topic-ink", visual.ink);
+  button.style.setProperty("--topic-ring", visual.edge);
+}
+
+function drawCanvasTree(theme) {
+  const paths = treeConnections(theme);
+  drawTreeConnections(paths);
+  syncBranchToggles(paths, theme);
 }
 
 function drawTreeConnections(paths) {
-  const edges = document.createDocumentFragment();
-  for (const { id, path, color, strokeWidth, trunk } of paths) {
-    const group = document.createElementNS(svgNamespace, "g");
-    group.classList.add(trunk ? "connection-trunk" : "connection");
-    group.dataset.id = id;
-    const line = document.createElementNS(svgNamespace, "path");
-    if (!trunk) line.classList.add("connection-line");
-    line.setAttribute("d", path);
-    line.setAttribute("fill", "none");
-    line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", strokeWidth);
-    line.setAttribute("stroke-linecap", "round");
-    group.append(line);
-    edges.append(group);
+  const next = new Map();
+  let cursor = connections.firstElementChild;
+  for (const { id, path, color, strokeWidth, trunkDirection } of paths) {
+    const key = `${trunkDirection ?? 0}:${id}`;
+    let group = treeLines.get(key);
+    if (group) {
+      treeLines.delete(key);
+    } else {
+      group = document.createElementNS(svgNamespace, "g");
+      group.classList.add(trunkDirection ? "connection-trunk" : "connection");
+      group.dataset.id = id;
+      const line = document.createElementNS(svgNamespace, "path");
+      if (!trunkDirection) line.classList.add("connection-line");
+      line.setAttribute("fill", "none");
+      line.setAttribute("stroke-linecap", "round");
+      group.append(line);
+    }
+    const line = group.firstElementChild;
+    if (line.getAttribute("d") !== path) line.setAttribute("d", path);
+    if (line.getAttribute("stroke") !== color) line.setAttribute("stroke", color);
+    if (line.getAttribute("stroke-width") !== String(strokeWidth)) line.setAttribute("stroke-width", strokeWidth);
+    if (group !== cursor) connections.insertBefore(group, cursor);
+    cursor = group.nextElementSibling;
+    next.set(key, group);
   }
-  connections.replaceChildren(edges);
+  for (const group of treeLines.values()) group.remove();
+  treeLines = next;
 }
 
 function topicTextInsets(frame, label) {
@@ -525,6 +663,11 @@ function connectionDirection(parent, child) {
 }
 
 function treeConnections(theme, boxes = positions) {
+  if (theme.detail === "underline") {
+    boxes = new Map(Array.from(boxes, ([id, box]) => [
+      id, entries.get(id).depth < 2 ? box : { ...box, y: box.y + box.height - 1, height: 0 },
+    ]));
+  }
   const paths = [];
   const branchPaths = new Map();
   if (workspace.lineStyle === "rounded") {
@@ -537,8 +680,9 @@ function treeConnections(theme, boxes = positions) {
         const fork = MindMap.roundedFork(parent, side, direction);
         if (!fork) continue;
         paths.push({
-          id, path: fork.trunk, color: theme.colors[color].edge,
-          strokeWidth: depth === 0 ? 2.4 : 1.65, trunk: true,
+          id, path: fork.trunk, color: theme.treeEdge ?? theme.colors[color].edge,
+          strokeWidth: depth === 0 ? 2.4 : 1.65, trunkDirection: direction,
+          anchor: { x: fork.spine, y: parent.y + parent.height / 2 },
         });
         for (const [child, path] of fork.branches) branchPaths.set(child, path);
       }
@@ -551,7 +695,7 @@ function treeConnections(theme, boxes = positions) {
     const path = branchPaths.get(box) ?? MindMap.edgePath(
       parentBox, { ...box, direction: connectionDirection(parentBox, box) }, workspace.lineStyle
     );
-    paths.push({ id, path, color: theme.colors[color].edge, strokeWidth: depth === 1 ? 2.4 : 1.65 });
+    paths.push({ id, path, color: theme.treeEdge ?? theme.colors[color].edge, strokeWidth: depth === 1 ? 2.4 : 1.65 });
   }
   return paths;
 }
@@ -562,7 +706,7 @@ function syncSelection() {
   for (const element of nodeLayer.children) {
     const selected = selectedIds.has(element.dataset.id);
     element.classList.toggle("selected", selected);
-    element.setAttribute("aria-pressed", String(selected));
+    if (element.getAttribute("aria-pressed") !== String(selected)) element.setAttribute("aria-pressed", String(selected));
     element.toggleAttribute("data-annotation-source", element.dataset.id === relationSource);
   }
   $("undo").disabled = !undoStack.length;
@@ -574,7 +718,7 @@ function syncSelection() {
 }
 
 function selectedButton() {
-  return Array.from(nodeLayer.children).find((element) => element.dataset.id === selection);
+  return topicElements.get(selection);
 }
 
 function setSelection(id, focus = false) {
@@ -782,26 +926,37 @@ function beginEdit() {
   if (editor || selectedIds.size !== 1) return;
   const id = selection;
   const original = entries.get(id).node.text;
+  const topic = selectedButton();
+  if (stopDropMotion()) paintDropConnections(positions, MindMap.themeFor(workspace));
   const input = document.createElement("textarea");
   input.className = "node-editor";
   input.dataset.id = id;
-  input.dataset.level = selectedButton().dataset.level;
+  input.dataset.level = topic.dataset.level;
   input.value = original;
   input.maxLength = 160;
   input.setAttribute("aria-label", "编辑主题名称");
-  $("world").append(input);
+  world.append(input);
   editor = input;
-  render();
+  topic.classList.add("editing");
+  alignEditor(topic);
   function finish(commit, focus) {
     if (editor !== input) return;
     editor = null;
     input.remove();
+    topic.classList.remove("editing");
     const value = input.value;
     if (commit && value.trim() && value !== original) updateTopic(id, "text", value);
-    else render();
+    else if (topicElements.get(id) === topic) {
+      setTopicText(topic, entries.get(id).node.text.replace(/\r\n?/g, "\n"));
+      relayoutMeasuredTopics([topic]);
+    }
     if (focus) setSelection(id, true);
   }
-  input.addEventListener("input", render);
+  input.addEventListener("input", () => {
+    setTopicText(topic, input.value);
+    relayoutMeasuredTopics([topic]);
+    alignEditor(topic);
+  });
   input.addEventListener("blur", () => finish(true, false));
   input.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
@@ -819,16 +974,37 @@ function editSelectedTopic() {
   beginEdit();
 }
 
+function paintView() {
+  world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+  if (displayedZoom !== view.zoom) {
+    displayedZoom = view.zoom;
+    $("zoom-reset").textContent = `${Math.round(view.zoom * 100)}%`;
+    $("zoom-in").disabled = view.zoom >= 2.75;
+    $("zoom-out").disabled = view.zoom <= .12;
+  }
+}
+
 function transform(storeView = true) {
-  $("world").style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
-  board.style.backgroundPosition = `${view.x % 24}px ${view.y % 24}px`;
-  $("zoom-reset").textContent = `${Math.round(view.zoom * 100)}%`;
-  $("zoom-in").disabled = view.zoom >= 2.75;
-  $("zoom-out").disabled = view.zoom <= .12;
+  if (viewFrame !== null) {
+    cancelAnimationFrame(viewFrame);
+    viewFrame = null;
+  }
+  paintView();
   if (storeView) saveView();
 }
 
+function queueViewTransform() {
+  if (viewFrame !== null) return;
+  viewFrame = requestAnimationFrame(() => {
+    viewFrame = null;
+    paintView();
+    clearTimeout(viewSaveTimer);
+    if (drag?.mode !== "pan" || !drag.moved) viewSaveTimer = setTimeout(saveView, 150);
+  });
+}
+
 function saveView(persist = false) {
+  clearTimeout(viewSaveTimer);
   const source = JSON.stringify({
     id: activeId, ...view, boardWidth, boardHeight,
     selection, selectedIds: [...selectedIds], collapsedCanvas: [...collapsedCanvas],
@@ -889,12 +1065,16 @@ function restoreView(allowLegacy = false) {
   return saved;
 }
 
-function zoomTo(value, x = board.clientWidth / 2, y = board.clientHeight / 2) {
+function updateZoom(value, x, y) {
   const zoom = Math.min(2.75, Math.max(.12, value));
   const ratio = zoom / view.zoom;
   view.x = x - (x - view.x) * ratio;
   view.y = y - (y - view.y) * ratio;
   view.zoom = zoom;
+}
+
+function zoomTo(value) {
+  updateZoom(value, board.clientWidth / 2, board.clientHeight / 2);
   transform();
 }
 
@@ -964,7 +1144,7 @@ function toggleCanvasBranch(id) {
   if (!entries.get(id)?.node.children.length) return;
   if (!collapsedCanvas.delete(id)) collapsedCanvas.add(id);
   render();
-  saveView();
+  saveView(true);
 }
 
 function tidyLayout() {
@@ -1197,6 +1377,7 @@ function setRoute(hash, replace = false) {
 }
 
 function showEditor() {
+  hideLibraryContext();
   setRoute(`#map=${encodeURIComponent(activeId)}`);
   libraryHome.hidden = true;
   $("workspace").hidden = false;
@@ -1218,7 +1399,7 @@ function showLibrary() {
   libraryHome.hidden = false;
   document.title = "我的导图 · 枝序";
   renderLibrary();
-  $("library-heading").focus({ preventScroll: true });
+  libraryHome.focus({ preventScroll: true });
   if (fileMode && document.documentElement.dataset.ready === "true") refreshFileLibrary().catch(() => {});
 }
 
@@ -1434,16 +1615,22 @@ async function renameLibraryEntry(id, title) {
 }
 
 function renderLibrary() {
+  hideLibraryContext();
   const list = $("library-list");
   const inTrash = location.hash === trashRoute;
   $("library-maps").setAttribute("aria-pressed", String(!inTrash));
   $("library-trash").setAttribute("aria-pressed", String(inTrash));
+  $("library-location").textContent = inTrash ? "回收站" : "最近编辑";
   const query = $("library-query").value.trim().toLocaleLowerCase();
   const entries = libraryEntries(inTrash);
-  $("library-empty-trash").hidden = !inTrash || !(entries.length || library.trashInvalid.length);
+  const byName = $("library-sort").value === "name";
+  const compareName = (a, b) => libraryNameOrder.compare(a.title, b.title);
+  $("library-trash-more").hidden = !inTrash || !(entries.length || library.trashInvalid.length);
   const maps = entries.filter(({ title }) => title.toLocaleLowerCase().includes(query))
-    .sort((a, b) => b.modified - a.modified || a.title.localeCompare(b.title, "zh-CN"));
+    .sort(byName ? (a, b) => compareName(a, b) || b.modified - a.modified
+      : (a, b) => b.modified - a.modified || compareName(a, b));
   $("library-count").textContent = query ? `找到 ${maps.length} 张导图，共 ${entries.length} 张` : `${entries.length} 张导图`;
+  $("library-columns").hidden = maps.length === 0;
   list.replaceChildren();
   for (const { id, title, modified } of maps) {
     const row = document.createElement("li");
@@ -1455,89 +1642,163 @@ function renderLibrary() {
       entry.type = "button";
       entry.setAttribute("aria-label", title);
       entry.onclick = () => openLibraryEntry(id);
+    } else {
+      entry.tabIndex = 0;
     }
+    entry.setAttribute("aria-describedby", "library-context-hint");
     const details = document.createElement("span");
     details.className = "library-entry-details";
     const name = document.createElement("strong");
     name.textContent = title;
     details.append(name);
-    const meta = document.createElement("span");
-    meta.className = "library-meta";
-    const date = new Date(modified);
-    if (modified && Number.isFinite(date.getTime())) {
-      const time = document.createElement("time");
-      time.dateTime = date.toISOString();
-      time.textContent = libraryDate.format(date);
-      meta.append(time);
-    }
     if (fileMode) {
       const filename = document.createElement("span");
       filename.className = "library-file";
       filename.textContent = id;
-      meta.append(filename);
+      filename.title = id;
+      details.append(filename);
     }
-    if (meta.childNodes.length) details.append(meta);
-    entry.append($("library-map-icon").content.cloneNode(true), details);
+    entry.append(details);
     row.append(entry);
-    const actions = document.createElement("div");
-    actions.className = "library-actions";
-    const action = (label, handler, danger = false) => {
-      const control = document.createElement("button");
-      control.type = "button";
-      control.className = "button quiet";
-      control.classList.toggle("danger", danger);
-      control.textContent = label;
-      control.setAttribute("aria-label", `${label} ${title}`);
-      control.onclick = handler;
-      actions.append(control);
-    };
-    if (inTrash) {
-      action("恢复", () => restoreTrashEntry(id));
-      action("永久删除", () => confirmTrashDeletion([id], title), true);
+    const date = new Date(modified);
+    const hasDate = modified && Number.isFinite(date.getTime());
+    const time = document.createElement(hasDate ? "time" : "span");
+    time.className = "library-time";
+    if (hasDate) {
+      time.dateTime = date.toISOString();
+      time.textContent = libraryDate.format(date);
     } else {
-      action("重命名", () => {
-        renameId = id;
-        $("library-title").value = title;
-        $("library-rename").showModal();
-        $("library-title").select();
-      });
-      action("复制", () => duplicateLibraryEntry(id));
-      action("移至回收站", () => trashLibraryEntry(id));
-      const versions = storedVersions(id);
-      if (versions.length) {
-        const history = document.createElement("details");
-        const heading = document.createElement("summary");
-        heading.textContent = "最近版本";
-        history.append(heading);
-        for (const version of versions) {
-          const restore = document.createElement("button");
-          restore.className = "button quiet library-version";
-          restore.type = "button";
-          restore.textContent = `恢复 ${new Date(version.time).toLocaleString()}`;
-          restore.onclick = () => restoreLibraryVersion(id, version.source);
-          history.append(restore);
-        }
-        actions.append(history);
-      }
-      const map = id === activeId ? workspace : library.documents.get(id);
-      if (map && JSON.stringify(map).length > 120_000) {
-        const hint = document.createElement("p");
-        hint.className = "library-hint";
-        hint.textContent = "导图较大，不保留新的历史版本。";
-        actions.append(hint);
-      }
+      time.textContent = "—";
     }
-    row.append(actions);
+    row.append(time);
+    const openActions = (trigger, x, y) => openLibraryContext({ id, title, inTrash }, trigger, x, y);
+    const openBelow = (trigger) => openLibraryContextBelow({ id, title, inTrash }, trigger);
+    row.oncontextmenu = (event) => {
+      event.preventDefault();
+      if (event.clientX || event.clientY) openActions(entry, event.clientX, event.clientY);
+      else openBelow(entry);
+    };
+    entry.onkeydown = (event) => {
+      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+      event.preventDefault();
+      openBelow(entry);
+    };
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "button library-more";
+    more.textContent = "⋯";
+    more.setAttribute("aria-label", `导图操作 ${title}`);
+    more.onclick = () => openBelow(more);
+    row.append(more);
     list.append(row);
   }
   const empty = $("library-empty");
   empty.hidden = maps.length > 0 || (inTrash && !query && library.trashInvalid.length > 0);
-  empty.textContent = query ? "没有匹配的导图。" : inTrash ? "回收站为空。" : "还没有导图，可以新建或导入 JSON。";
+  $("library-empty-message").textContent = query ? "没有匹配的导图。" : inTrash ? "回收站为空。" : "还没有导图，可以新建或导入 JSON。";
   const warning = $("library-warning");
   const invalid = inTrash ? library.trashInvalid.length : library.invalid.length;
   warning.textContent = !fileMode ? "导图保存在此浏览器。" : invalid ? `已跳过 ${invalid} 个无法读取的 JSON 文件。` : "";
   warning.hidden = !warning.textContent;
 }
+
+function hideLibraryContext(restoreFocus = false) {
+  if (libraryContext.hidden) return;
+  libraryContext.hidden = true;
+  libraryContext.replaceChildren();
+  if (restoreFocus) libraryContextTrigger?.focus({ preventScroll: true });
+  libraryContextTrigger = undefined;
+}
+
+function openLibraryContextBelow(options, trigger) {
+  const bounds = trigger.getBoundingClientRect();
+  openLibraryContext(options, trigger, bounds.left, bounds.bottom);
+}
+
+function openLibraryContext({ id, title, inTrash }, trigger, x, y) {
+  hideLibraryContext();
+  libraryContextTrigger = trigger;
+  const positionMenu = () => {
+    if (libraryContext.hidden) return;
+    const width = libraryContext.offsetWidth;
+    const height = libraryContext.offsetHeight;
+    libraryContext.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`;
+    libraryContext.style.top = `${Math.max(8, Math.min(y, window.innerHeight - height - 8))}px`;
+  };
+  const action = (label, handler, danger = false) => {
+    const control = document.createElement("button");
+    control.type = "button";
+    control.className = "button quiet";
+    control.classList.toggle("danger", danger);
+    control.textContent = label;
+    if (title) control.setAttribute("aria-label", `${label} ${title}`);
+    control.onclick = () => {
+      hideLibraryContext(true);
+      handler();
+    };
+    libraryContext.append(control);
+  };
+  if (!id) {
+    action("清空回收站", confirmEmptyLibraryTrash, true);
+  } else if (inTrash) {
+    action("恢复", () => restoreTrashEntry(id));
+    action("永久删除", () => confirmTrashDeletion([id], title), true);
+  } else {
+    action("重命名", () => {
+      renameId = id;
+      $("library-title").value = title;
+      $("library-rename").showModal();
+      $("library-title").select();
+    });
+    action("复制", () => duplicateLibraryEntry(id));
+    action("移至回收站", () => trashLibraryEntry(id));
+    const versions = storedVersions(id);
+    if (versions.length) {
+      const history = document.createElement("details");
+      const heading = document.createElement("summary");
+      heading.textContent = "最近版本";
+      history.append(heading);
+      for (const version of versions) {
+        const restore = document.createElement("button");
+        restore.className = "button quiet library-version";
+        restore.type = "button";
+        restore.textContent = `恢复 ${new Date(version.time).toLocaleString()}`;
+        restore.onclick = () => {
+          hideLibraryContext(true);
+          restoreLibraryVersion(id, version.source);
+        };
+        history.append(restore);
+      }
+      history.ontoggle = positionMenu;
+      libraryContext.append(history);
+    }
+    const map = id === activeId ? workspace : library.documents.get(id);
+    if (map && JSON.stringify(map).length > 120_000) {
+      const hint = document.createElement("p");
+      hint.className = "library-hint";
+      hint.textContent = "导图较大，不保留新的历史版本。";
+      libraryContext.append(hint);
+    }
+  }
+  libraryContext.hidden = false;
+  positionMenu();
+  libraryContext.querySelector("button").focus({ preventScroll: true });
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (!libraryContext.contains(event.target)) hideLibraryContext();
+});
+libraryContext.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    hideLibraryContext(true);
+  }
+});
+libraryContext.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !libraryContext.contains(event.relatedTarget)) hideLibraryContext();
+});
+libraryHome.addEventListener("scroll", () => hideLibraryContext());
+window.addEventListener("resize", () => hideLibraryContext());
 
 async function restoreLibraryVersion(id, source) {
   try {
@@ -1580,10 +1841,11 @@ function exportDrawing() {
       ...box, left, lines, radius: parseFloat(style.borderRadius), background: style.backgroundColor,
       border: style.borderTopColor, color: style.color, font: style.fontFamily, size: style.fontSize,
       weight: style.fontWeight, lineHeight: parseFloat(style.lineHeight), dashed: style.borderTopStyle === "dashed",
+      underline: element.dataset.shape === "underline" ? style.borderBottomColor : undefined,
     };
   });
   return MapExport.svg({
-    title: workspace.title, bounds: mapBounds(boxes, shapes), background: appearance.background,
+    title: workspace.title, bounds: mapBounds(boxes, shapes), appearance,
     connections: treeConnections(theme, boxes), nodes, shapes, entries, theme,
   });
 }
@@ -1843,7 +2105,8 @@ function syncAppearanceSettings(appearance) {
 }
 
 function changeAppearance(field, value) {
-  if (value === MindMap.appearanceDefaults[field]) value = undefined;
+  const defaults = MindMap.appearanceFor({ theme: workspace.theme });
+  if (value === defaults[field] && field !== "background") value = undefined;
   if (workspace.appearance?.[field] === value) return;
   change(() => {
     const appearance = { ...workspace.appearance };
@@ -1922,15 +2185,20 @@ function marqueeBox(start, end) {
 }
 
 function previewMove(gesture, x, y) {
-  for (const element of gesture.elements) element.style.translate = `${x}px ${y}px`;
+  const translate = `${x}px ${y}px`;
+  for (const element of gesture.elements) element.style.translate = translate;
   if (!annotationShapes.length) return;
-  const shifted = new Map(positions);
+  if (gesture.basePositions !== positions) {
+    gesture.basePositions = positions;
+    gesture.shiftedPositions = new Map(positions);
+  }
+  const shifted = gesture.shiftedPositions;
   for (const id of gesture.moving) {
     const box = positions.get(id);
     if (!box) continue;
     shifted.set(id, { ...box, x: box.x + x, y: box.y + y });
   }
-  MapAnnotations.draw(annotationLayer, MapAnnotations.geometry(workspace, entries, shifted), entries, MindMap.themeFor(workspace));
+  MapAnnotations.updateGeometry(annotationLayer, MapAnnotations.geometry(workspace, entries, shifted));
 }
 
 function dropZone(target, y, previous) {
@@ -1948,7 +2216,11 @@ function dropZone(target, y, previous) {
 }
 
 function canMoveBranches(gesture, parentId) {
-  return gesture.nodes.every(({ id }) => MindMap.canReparent(entries, id, parentId));
+  const valid = gesture.validParents;
+  if (!valid.has(parentId)) {
+    valid.set(parentId, gesture.nodes.every(({ id }) => MindMap.canReparent(entries, id, parentId)));
+  }
+  return valid.get(parentId);
 }
 
 function canInsertBeside(gesture, targetId) {
@@ -1958,15 +2230,23 @@ function canInsertBeside(gesture, targetId) {
 }
 
 function visibleDropSiblings(parent, direction, gesture) {
-  return parent.children.filter(({ id }) => !gesture.sourceIds.has(id) && positions.get(id)?.direction === direction);
+  let sides = gesture.siblings.get(parent.id);
+  if (!sides) {
+    sides = { [-1]: [], 1: [] };
+    for (const child of parent.children) {
+      const side = positions.get(child.id)?.direction;
+      if (side && !gesture.sourceIds.has(child.id)) sides[side].push(child);
+    }
+    gesture.siblings.set(parent.id, sides);
+  }
+  return sides[direction];
 }
 
 function branchGap(point, gesture, ghostLeft, ghostRight) {
   const { verticalGap } = MindMap.appearanceFor(workspace);
   let nearest = null;
   let nearestOverlapped = null;
-  for (const [id, parentBox] of positions) {
-    const { node } = entries.get(id);
+  for (const { node, box: parentBox } of gesture.gapParents) {
     const endZone = Math.max(24 / view.zoom, dropSiblingGap(node, verticalGap) / 2);
     const direction = point.x < parentBox.x + parentBox.width / 2 ? -1 : 1;
     const parentEdge = direction === 1 ? parentBox.x + parentBox.width : parentBox.x;
@@ -2008,7 +2288,7 @@ function branchGap(point, gesture, ghostLeft, ghostRight) {
 
   const gap = nearest ?? nearestOverlapped;
   if (!gap) return null;
-  const target = [...nodeLayer.children].find((element) => element.dataset.id === gap.id);
+  const target = topicElements.get(gap.id);
   return { target, placement: gap.placement };
 }
 
@@ -2024,10 +2304,8 @@ function childDrop(target, x) {
 function outwardChildDrop(point, ghost, right, gesture) {
   let nearest = null;
   let distance = Infinity;
-  for (const target of nodeLayer.children) {
-    const id = target.dataset.id;
-    const box = positions.get(id);
-    if (!box || dropZone(target, point.y, gesture.drop) !== "child") continue;
+  for (const { id, target, box } of gesture.targets) {
+    if (dropZone(target, point.y, gesture.drop) !== "child") continue;
     const direction = dropDirection(box, point.x);
     const edge = direction === 1 ? box.x + box.width : box.x;
     const outward = (point.x - edge) * direction;
@@ -2069,10 +2347,8 @@ function branchDrop(hit, point, gesture) {
   const bottom = ghost.y + gesture.preview.height / view.zoom;
   let largestOverlap = -1;
   let drop = null;
-  for (const target of nodeLayer.children) {
-    const id = target.dataset.id;
-    const box = positions.get(id);
-    if (!box || sourceIds.has(id)) continue;
+  for (const { id, target, box } of gesture.targets) {
+    if (sourceIds.has(id)) continue;
     const width = Math.min(right, box.x + box.width) - Math.max(ghost.x, box.x);
     const height = Math.min(bottom, box.y + box.height) - Math.max(ghost.y, box.y);
     if (width < 0 || height < 0 || width * height <= largestOverlap) continue;
@@ -2205,16 +2481,20 @@ function branchDropPlan(gesture, drop) {
   return unchanged ? null : { destination, to, side };
 }
 
-function paintDropConnections(boxes, theme, interactive) {
+function paintDropConnections(boxes, theme) {
   drawTreeConnections(treeConnections(theme, boxes));
-  MapAnnotations.draw(annotationLayer, MapAnnotations.geometry(workspace, entries, boxes), entries, theme, interactive);
+  const shapes = boxes === positions ? annotationShapes : MapAnnotations.geometry(workspace, entries, boxes);
+  MapAnnotations.updateGeometry(annotationLayer, shapes);
 }
 
 function stopDropMotion() {
   if (!dropMotion) return false;
   const { frame, moving } = dropMotion;
   cancelAnimationFrame(frame);
-  for (const { topic } of moving) topic.style.removeProperty("translate");
+  for (const { topic, toggle } of moving) {
+    topic.style.removeProperty("translate");
+    toggle?.style.removeProperty("translate");
+  }
   board.removeAttribute("data-drop-motion");
   dropMotion = null;
   return true;
@@ -2228,7 +2508,7 @@ function animateDropLayout(from) {
     const start = from.get(id);
     const end = boxes.get(id);
     if (!start || !end || (start.x === end.x && start.y === end.y)) return [];
-    return [{ topic, id, end, dx: start.x - end.x, dy: start.y - end.y }];
+    return [{ topic, toggle: branchToggles.get(id), id, end, dx: start.x - end.x, dy: start.y - end.y }];
   });
   if (!moving.length || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
@@ -2242,17 +2522,19 @@ function animateDropLayout(from) {
     const progress = Math.min(1, (now - started) / duration);
     if (progress === 1) {
       stopDropMotion();
-      paintDropConnections(boxes, theme, true);
+      paintDropConnections(boxes, theme);
       return;
     }
     const remaining = (1 - progress) ** 3;
-    for (const { topic, id, end, dx, dy } of moving) {
+    for (const { topic, toggle, id, end, dx, dy } of moving) {
       const x = dx * remaining;
       const y = dy * remaining;
-      topic.style.translate = `${x}px ${y}px`;
+      const offset = `${x}px ${y}px`;
+      topic.style.translate = offset;
+      if (toggle) toggle.style.translate = offset;
       frameBoxes.set(id, { ...end, x: end.x + x, y: end.y + y });
     }
-    paintDropConnections(frameBoxes, theme, false);
+    paintDropConnections(frameBoxes, theme);
     motion.frame = requestAnimationFrame(paint);
   }
   paint(started);
@@ -2270,15 +2552,14 @@ function previewReparent(gesture, pointer, point) {
         drop.target.classList.add("drop-target");
       } else {
         drop.target.dataset.dropSide = drop.placement;
-        gesture.dropParent = nodeLayer.querySelector(`.topic[data-id="${CSS.escape(plan.destination.id)}"]`);
+        gesture.dropParent = topicElements.get(plan.destination.id);
         gesture.dropParent?.classList.add("drop-parent");
       }
       showDropCue(drop, plan.destination, gesture);
     }
   }
   const ghost = worldPoint(dragGhostPoint(gesture, point));
-  dragPreview.style.left = `${ghost.x}px`;
-  dragPreview.style.top = `${ghost.y}px`;
+  dragPreview.style.translate = `${ghost.x}px ${ghost.y}px`;
   dragPreview.style.scale = gesture.preview.zoom / view.zoom;
 }
 
@@ -2294,7 +2575,7 @@ function applyBranchDrop(gesture, plan) {
       delete node.offset;
     }
     collapsedCanvas.delete(destination.id);
-  });
+  }, { nodeMove: true });
   animateDropLayout(previous);
   saveView();
 }
@@ -2319,40 +2600,39 @@ function updateNodeDragPreview(gesture, point) {
   }
 }
 
-function updateNodeDrag(gesture, event, point) {
+function queueNodeDrag(gesture, event) {
   gesture.pointer = { clientX: event.clientX, clientY: event.clientY };
-  updateNodeDragPreview(gesture, point);
-  const speed = nodeDragPanSpeed(point);
-  if (!speed.x && !speed.y) {
-    cancelAnimationFrame(gesture.panFrame);
-    gesture.panFrame = undefined;
-    return;
-  }
-  if (gesture.panFrame !== undefined) return;
-
-  let previous = performance.now();
-  function pan(now) {
+  if (gesture.frame !== undefined) return;
+  function paint(now) {
+    gesture.frame = undefined;
+    if (drag !== gesture) return;
     const point = boardPoint(gesture.pointer);
     const speed = nodeDragPanSpeed(point);
-    if (drag !== gesture || (!speed.x && !speed.y)) {
-      gesture.panFrame = undefined;
-      return;
+    if (speed.x || speed.y) {
+      if (gesture.panTime !== undefined) {
+        const seconds = Math.max(0, Math.min(34, now - gesture.panTime)) / 1000;
+        view.x += speed.x * seconds;
+        view.y += speed.y * seconds;
+        gesture.panned = true;
+        transform(false);
+      }
+      gesture.panTime = now;
+      gesture.frame = requestAnimationFrame(paint);
+    } else {
+      gesture.panTime = undefined;
     }
-    const seconds = Math.max(0, Math.min(34, now - previous)) / 1000;
-    previous = now;
-    view.x += speed.x * seconds;
-    view.y += speed.y * seconds;
-    gesture.panned = true;
-    transform(false);
     updateNodeDragPreview(gesture, point);
-    gesture.panFrame = requestAnimationFrame(pan);
   }
-  gesture.panFrame = requestAnimationFrame(pan);
+  gesture.frame = requestAnimationFrame(paint);
 }
 
 nodeLayer.addEventListener("focusin", (event) => {
   const node = event.target.closest(".topic");
   if (node) setSelection(node.dataset.id);
+});
+branchToggleLayer.addEventListener("click", (event) => {
+  const control = event.target.closest(".branch-toggle");
+  if (control) toggleCanvasBranch(control.dataset.id);
 });
 nodeLayer.addEventListener("click", (event) => {
   const node = event.target.closest(".topic");
@@ -2409,8 +2689,8 @@ board.addEventListener("contextmenu", (event) => {
 });
 board.addEventListener("pointerdown", (event) => {
   cancelContextHold();
-  if (!event.isPrimary || event.target.closest(`${canvasControls}, .map-annotation`)) return;
-  if (!drag && stopDropMotion()) paintDropConnections(positions, MindMap.themeFor(workspace), true);
+  if (!event.isPrimary || event.target.closest(`${canvasControls}, .map-annotation, .branch-toggle`)) return;
+  if (!drag && stopDropMotion()) paintDropConnections(positions, MindMap.themeFor(workspace));
   const point = boardPoint(event);
   const topic = event.target.closest(".topic");
   if (topic && event.button === 0 && board.hasAttribute("data-connecting")) return;
@@ -2448,7 +2728,8 @@ board.addEventListener("pointerdown", (event) => {
     const desired = selectedIds.has(id) ? selectedIds : new Set([id]);
     const roots = workspace.free.filter(({ node }) => desired.has(node.id));
     const moving = new Set([...entries].filter(([, entry]) => roots.some(({ node }) => node.id === entry.freeRoot)).map(([key]) => key));
-    const elements = [...nodeLayer.children, ...connections.children].filter((element) => moving.has(element.dataset.id));
+    const elements = [...nodeLayer.children, ...connections.children, ...branchToggleLayer.children]
+      .filter((element) => moving.has(element.dataset.id));
     event.preventDefault();
     drag = { id: event.pointerId, mode: "move", point, start: worldPoint(point), roots, elements, moving, selection: desired, target: id };
     return;
@@ -2462,7 +2743,7 @@ board.addEventListener("pointerdown", (event) => {
     drag = { id: event.pointerId, mode: "reparent", point, start: worldPoint(point), source: topic, parent, nodes, sourceIds, elements };
     return;
   } else if (event.button === 0 && !topic) {
-    drag = { id: event.pointerId, mode: "pan", point, x: view.x, y: view.y };
+    drag = { id: event.pointerId, mode: "pan", clientX: event.clientX, clientY: event.clientY, x: view.x, y: view.y };
     board.classList.add("panning");
   } else {
     return;
@@ -2470,9 +2751,27 @@ board.addEventListener("pointerdown", (event) => {
   board.setPointerCapture(event.pointerId);
 });
 
+function moveCanvasPan(gesture, event) {
+  const dx = event.clientX - gesture.clientX;
+  const dy = event.clientY - gesture.clientY;
+  if (!gesture.moved) {
+    if (Math.hypot(dx, dy) < 5) return;
+    gesture.moved = true;
+    cancelContextHold();
+    clearTimeout(viewSaveTimer);
+  }
+  view.x = gesture.x + dx;
+  view.y = gesture.y + dy;
+}
+
 board.addEventListener("pointermove", (event) => {
   if (typeof relationSource === "string" && !drag && event.isPrimary && event.pointerType !== "touch") updateRelationPreview(event);
   if (drag?.id !== event.pointerId && contextHold?.id !== event.pointerId) return;
+  if (drag?.id === event.pointerId && drag.mode === "pan") {
+    moveCanvasPan(drag, event);
+    if (drag.moved) queueViewTransform();
+    return;
+  }
   const point = boardPoint(event);
   if (contextHold?.id === event.pointerId && Math.hypot(point.x - contextHold.point.x, point.y - contextHold.point.y) >= 5) {
     cancelContextHold();
@@ -2486,18 +2785,17 @@ board.addEventListener("pointermove", (event) => {
     const widthDelta = Math.round(dx * drag.direction / drag.zoom);
     if (widthDelta !== drag.widthDelta) {
       drag.widthDelta = widthDelta;
-      render();
+      const gesture = drag;
+      if (gesture.frame === undefined) {
+        gesture.frame = requestAnimationFrame(() => {
+          gesture.frame = undefined;
+          if (drag === gesture) previewTopicWidths(gesture);
+        });
+      }
     }
     return;
   }
   if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-  if (drag.mode === "pan") {
-    drag.moved = true;
-    view.x = drag.x + dx;
-    view.y = drag.y + dy;
-    transform();
-    return;
-  }
   if (!drag.moved && drag.mode === "move") {
     board.setPointerCapture(event.pointerId);
     selectGroup(drag.selection, drag.target);
@@ -2520,11 +2818,28 @@ board.addEventListener("pointermove", (event) => {
       height: frame.height,
       zoom: view.zoom,
     };
+    drag.validParents = new Map();
+    drag.siblings = new Map();
+    drag.targets = [];
+    drag.gapParents = [];
+    // Keep the existing DOM order for tied overlap targets and layout order for tied gaps.
+    for (const target of nodeLayer.children) {
+      const id = target.dataset.id;
+      const box = positions.get(id);
+      if (box) drag.targets.push({ id, target, box });
+    }
+    for (const [id, box] of positions) {
+      const { node } = entries.get(id);
+      if (node.children.length && !collapsedCanvas.has(id)) drag.gapParents.push({ node, box });
+    }
     dragPreview.style.cssText = drag.source.style.cssText;
     dragPreview.dataset.level = drag.source.dataset.level;
+    dragPreview.dataset.shape = drag.source.dataset.shape;
     dragPreview.toggleAttribute("data-custom-width", drag.source.hasAttribute("data-custom-width"));
     dragPreview.replaceChildren(label);
     Object.assign(dragPreview.style, {
+      left: "0px",
+      top: "0px",
       width: `${frame.width / view.zoom}px`,
       height: `${frame.height / view.zoom}px`,
     });
@@ -2533,7 +2848,7 @@ board.addEventListener("pointermove", (event) => {
   }
   drag.moved = true;
   if (drag.mode === "move" || drag.mode === "reparent") {
-    updateNodeDrag(drag, event, point);
+    queueNodeDrag(drag, event);
   } else {
     const { left, right, top, bottom } = marqueeBox(drag.point, point);
     marquee.hidden = false;
@@ -2546,15 +2861,28 @@ function resizedTopicWidth({ startWidth, minWidth }, widthDelta) {
   return Math.max(minWidth, Math.min(MindMap.limits.maxTopicWidth, startWidth + widthDelta));
 }
 
+function previewTopicWidths({ resizeTargets, widthDelta }) {
+  const topics = [];
+  for (const [id, target] of resizeTargets) {
+    if (entries.get(id)?.node !== target.node) continue;
+    const topic = topicElements.get(id);
+    setTopicWidth(topic, widthDelta ? resizedTopicWidth(target, widthDelta) : target.node.width);
+    topics.push(topic);
+  }
+  relayoutMeasuredTopics(topics);
+  if (editor) alignEditor(topicElements.get(editor.dataset.id));
+}
+
 function clearGesture() {
   cancelContextHold();
-  const restoreLayout = drag?.mode === "resize" && drag.moved;
-  if (drag?.panFrame !== undefined) cancelAnimationFrame(drag.panFrame);
-  if (drag?.panned) saveView();
+  const resized = drag?.mode === "resize" && drag.moved ? drag : null;
+  if (drag?.frame !== undefined) cancelAnimationFrame(drag.frame);
+  if (drag?.mode === "pan" && drag.moved) transform();
+  else if (drag?.panned) saveView();
   if (drag?.mode === "move") {
     for (const element of drag.elements) element.style.removeProperty("translate");
     if (drag.moved && annotationShapes.length) {
-      MapAnnotations.draw(annotationLayer, annotationShapes, entries, MindMap.themeFor(workspace));
+      MapAnnotations.updateGeometry(annotationLayer, annotationShapes);
     }
   } else if (drag?.mode === "reparent") {
     for (const element of drag.elements) element.classList.remove("reparent-source");
@@ -2565,25 +2893,33 @@ function clearGesture() {
   drag = null;
   marquee.hidden = true;
   board.classList.remove("panning", "reparenting", "resizing");
-  if (restoreLayout) render();
+  if (resized) {
+    resized.widthDelta = 0;
+    previewTopicWidths(resized);
+  }
 }
 
 window.addEventListener("pointerup", (event) => {
   if (contextHold?.id === event.pointerId) cancelContextHold();
   if (drag?.id !== event.pointerId) return;
   const gesture = drag;
+  if (gesture.mode === "pan") {
+    if (gesture.moved) moveCanvasPan(gesture, event);
+    clearGesture();
+    if (!gesture.moved) {
+      if (relationSource !== undefined) setRelationMode(undefined);
+      closeAnnotation();
+      selectGroup(new Set());
+    }
+    return;
+  }
   const point = boardPoint(event);
-  const hit = document.elementFromPoint(event.clientX, event.clientY);
   const reparenting = gesture.mode === "reparent" && gesture.moved;
   const plan = reparenting && gesture.nodes.every((node) => entries.get(node.id)?.node === node)
-    ? branchDropPlan(gesture, branchDrop(hit, point, gesture))
+    ? branchDropPlan(gesture, branchDrop(document.elementFromPoint(event.clientX, event.clientY), point, gesture))
     : null;
   clearGesture();
-  if (gesture.mode === "pan" && !gesture.moved) {
-    if (relationSource !== undefined) setRelationMode(undefined);
-    closeAnnotation();
-    selectGroup(new Set());
-  } else if (gesture.mode === "select") {
+  if (gesture.mode === "select") {
     if (!gesture.moved) {
       openContext(point, gesture.target);
       return;
@@ -2605,7 +2941,7 @@ window.addEventListener("pointerup", (event) => {
         floating.x = clampCoordinate(floating.x + dx);
         floating.y = clampCoordinate(floating.y + dy);
       }
-    });
+    }, { nodeMove: true });
   } else if (gesture.mode === "resize" && gesture.moved) {
     const widthDelta = Math.round((point.x - gesture.point.x) * gesture.direction / gesture.zoom);
     const changedWidths = new Map();
@@ -2639,7 +2975,8 @@ board.addEventListener("wheel", (event) => {
     // Safari can also send Ctrl+wheel during a pinch.
     if (pinch) return;
     const { x, y } = boardPoint(event);
-    zoomTo(view.zoom * Math.exp(-deltaY * verticalStep * .0015), x, y);
+    updateZoom(view.zoom * Math.exp(-deltaY * verticalStep * .0015), x, y);
+    queueViewTransform();
     return;
   }
 
@@ -2650,7 +2987,7 @@ board.addEventListener("wheel", (event) => {
     view.x -= deltaX * horizontalStep;
     view.y -= deltaY * verticalStep;
   }
-  transform();
+  queueViewTransform();
 }, { passive: false });
 
 board.addEventListener("gesturestart", (event) => {
@@ -2663,7 +3000,8 @@ function updatePinch(event) {
   if (!pinch) return;
   event.preventDefault();
   if (Number.isFinite(event.scale) && event.scale > 0) {
-    zoomTo(pinch.zoom * event.scale, pinch.x, pinch.y);
+    updateZoom(pinch.zoom * event.scale, pinch.x, pinch.y);
+    queueViewTransform();
   }
 }
 
@@ -2741,13 +3079,26 @@ for (const button of settingsCategories.children) {
 }
 $("open-library").onclick = () => { setRoute(""); showLibrary(); };
 $("library-query").oninput = renderLibrary;
+$("library-sort").onchange = renderLibrary;
 $("library-maps").onclick = () => { setRoute(""); renderLibrary(); };
 $("library-trash").onclick = () => { setRoute(trashRoute); renderLibrary(); };
-$("library-empty-trash").onclick = () => {
+$("library-trash").oncontextmenu = (event) => {
+  event.preventDefault();
+  if (!library.trashMeta.size && !library.trash.size && !library.trashInvalid.length) return;
+  if (event.clientX || event.clientY) openLibraryContext({}, event.currentTarget, event.clientX, event.clientY);
+  else openLibraryContextBelow({}, event.currentTarget);
+};
+$("library-trash").onkeydown = (event) => {
+  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+  event.preventDefault();
+  if (library.trashMeta.size || library.trash.size || library.trashInvalid.length) openLibraryContextBelow({}, event.currentTarget);
+};
+$("library-trash-more").onclick = (event) => openLibraryContextBelow({}, event.currentTarget);
+function confirmEmptyLibraryTrash() {
   const files = libraryEntries(true).map(({ id }) => id);
   for (const { file } of library.trashInvalid) files.push(file);
   confirmTrashDeletion(files);
-};
+}
 $("trash-delete-cancel").onclick = () => $("trash-delete").close();
 $("trash-delete").onclose = () => { pendingTrashDeletion = undefined; };
 $("trash-delete").oncancel = (event) => {
@@ -2777,7 +3128,6 @@ $("trash-delete-form").onsubmit = async (event) => {
 $("library-blank").onclick = async () => {
   if (await createAndOpen(MindMap.blank())) setSelection(workspace.root.id, true);
 };
-$("library-example").onclick = () => createAndOpen(MindMap.example());
 $("library-rename-cancel").onclick = () => $("library-rename").close();
 $("library-rename-form").onsubmit = async (event) => {
   event.preventDefault();
@@ -2882,11 +3232,17 @@ for (const [id, theme] of Object.entries(MindMap.themes)) {
   preview.className = "theme-preview";
   preview.setAttribute("aria-hidden", "true");
   preview.style.setProperty("--preview-background", theme.background);
-  preview.style.setProperty("--preview-grid", theme.grid);
-  preview.style.setProperty("--preview-line", theme.colors[0].edge);
-  for (const color of theme.colors.slice(0, 3)) {
+  preview.style.setProperty("--preview-gradient", gradientBackground(theme.gradient));
+  preview.style.setProperty("--preview-grid", theme.showGrid === false ? "transparent" : theme.grid);
+  preview.style.setProperty("--preview-line", theme.treeEdge ?? theme.colors[1].edge);
+  preview.classList.toggle("square-grid", theme.gridStyle === "lines");
+  for (const [depth, color] of [[0, 0], [1, 1], [1, 2], [2, 1]]) {
+    const visual = MindMap.topicVisual(theme, depth, color);
     const node = document.createElement("i");
-    node.style.backgroundColor = color.solid;
+    node.dataset.shape = visual.shape;
+    node.style.backgroundColor = visual.background;
+    node.style.setProperty("--topic-border", visual.border);
+    node.style.color = visual.ink;
     preview.append(node);
   }
   button.append(preview, theme.name);

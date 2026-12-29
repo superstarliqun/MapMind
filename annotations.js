@@ -3,6 +3,7 @@
 const MapAnnotations = (() => {
   const namespace = "http://www.w3.org/2000/svg";
   const font = '12px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  const drawnLayers = new WeakMap();
 
   function center(box) {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -108,6 +109,7 @@ const MapAnnotations = (() => {
 
   function draw(layer, shapes, entries, theme, interactive = true) {
     const fragment = document.createDocumentFragment();
+    const elements = new Map();
     for (const shape of shapes) {
       const { item, path, arrow, label } = shape;
       const name = `编辑关系线：${entries.get(item.from).node.text} → ${entries.get(item.to).node.text}${item.label ? `（${item.label}）` : ""}`;
@@ -118,23 +120,48 @@ const MapAnnotations = (() => {
       title.textContent = name;
       const dash = item.style === "dashed" ? "7 5" : "none";
       const stroke = { class: "annotation-line", stroke: color, fill: "none", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" };
-      group.append(title, svg("path", { ...stroke, d: path, "stroke-dasharray": dash }));
-      if (arrow) group.append(svg("path", { ...stroke, d: arrow }));
-      if (interactive) group.append(svg("path", { class: "annotation-hit", d: path, "vector-effect": "non-scaling-stroke" }));
+      const line = svg("path", { ...stroke, d: path, "stroke-dasharray": dash });
+      group.append(title, line);
+      const arrowLine = arrow && svg("path", { ...stroke, d: arrow });
+      if (arrowLine) group.append(arrowLine);
+      const hit = interactive && svg("path", { class: "annotation-hit", d: path, "vector-effect": "non-scaling-stroke" });
+      if (hit) group.append(hit);
+      let background, text;
       if (label) {
-        group.append(svg("rect", {
+        background = svg("rect", {
           class: "annotation-label", x: label.x - label.width / 2, y: label.y - 11, width: label.width,
           height: 22, rx: 5, fill: theme.labelBackground, stroke: color,
-        }));
-        const text = svg("text", { x: label.x, y: label.y, fill: theme.labelInk, "text-anchor": "middle", "dominant-baseline": "central" });
+        });
+        text = svg("text", { x: label.x, y: label.y, fill: theme.labelInk, "text-anchor": "middle", "dominant-baseline": "central" });
         text.style.font = font;
         text.textContent = label.text;
-        group.append(text);
+        group.append(background, text);
       }
+      elements.set(item.id, { line, arrowLine, hit, background, text });
       fragment.append(group);
     }
     layer.replaceChildren(fragment);
+    drawnLayers.set(layer, elements);
   }
 
-  return { geometry, draw, preview };
+  // Preview layouts move existing relations while their endpoints and labels stay the same.
+  function updateGeometry(layer, shapes) {
+    const elements = drawnLayers.get(layer);
+    for (const { item, path, arrow, label } of shapes) {
+      const { line, arrowLine, hit, background, text } = elements.get(item.id);
+      if (line.getAttribute("d") !== path) {
+        line.setAttribute("d", path);
+        hit?.setAttribute("d", path);
+      }
+      if (arrowLine && arrowLine.getAttribute("d") !== arrow) arrowLine.setAttribute("d", arrow);
+      if (label && (text.getAttribute("x") !== String(label.x) || text.getAttribute("y") !== String(label.y))) {
+        background.setAttribute("x", label.x - label.width / 2);
+        background.setAttribute("y", label.y - 11);
+        text.setAttribute("x", label.x);
+        text.setAttribute("y", label.y);
+      }
+    }
+  }
+
+  return { geometry, draw, updateGeometry, preview };
 })();

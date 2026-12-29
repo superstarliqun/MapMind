@@ -56,35 +56,51 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 3v6m4-6v6"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 6h16M4 12h11M4 18h6"/></symbol>
   </svg>
-  <main id="library-home" class="library-home" aria-labelledby="library-heading" aria-busy="true" hidden>
+  <main id="library-home" class="library-home" aria-label="我的导图" tabindex="-1" aria-busy="true" hidden>
+    <aside class="library-sidebar" aria-label="导图库导航">
+      <div class="library-brand">枝序</div>
+      <nav class="library-navigation" aria-label="导图库分类">
+        <span class="library-nav-label" aria-hidden="true">导图库</span>
+        <button class="button" type="button" id="library-maps" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>最近编辑</button>
+        <button class="button" type="button" id="library-trash" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>回收站</button>
+      </nav>
+      <div class="library-navigation library-create" role="group" aria-label="导图工具">
+        <span class="library-nav-label" aria-hidden="true">导图工具</span>
+        <button class="button" type="button" id="library-import" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>导入 JSON</button>
+      </div>
+    </aside>
     <div class="library-content">
-      <div class="library-heading-row">
-        <h1 id="library-heading" tabindex="-1">我的导图</h1>
+      <header class="library-heading-row">
         <div class="library-create">
-          <button class="button quiet" type="button" id="library-example" disabled>从示例新建</button>
-          <button class="button quiet" type="button" id="library-import" disabled><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>导入 JSON</button>
+          <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="library-query" type="search" aria-label="搜索导图名称" placeholder="搜索导图名称" maxlength="60" autocomplete="off"></label>
           <button class="button primary" type="button" id="library-blank" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新建导图</button>
         </div>
-      </div>
-      <div class="library-tools">
-        <div class="library-filters">
-          <div class="library-tabs" role="group" aria-label="导图库分类">
-            <button class="button" type="button" id="library-maps" aria-pressed="true">最近编辑</button>
-            <button class="button" type="button" id="library-trash" aria-pressed="false">回收站</button>
+      </header>
+      <section class="library-browser" aria-labelledby="library-location">
+        <div class="library-tools">
+          <div class="library-location"><h2 id="library-location">最近编辑</h2><p class="library-count" id="library-count" role="status">正在加载导图…</p></div>
+          <div class="library-filters">
+            <button class="button library-more" type="button" id="library-trash-more" aria-label="回收站操作" hidden>⋯</button>
+            <label class="library-sort"><svg class="icon" aria-hidden="true"><use href="#i-sort"/></svg><select id="library-sort" aria-label="排序">
+              <option value="modified">最新优先</option>
+              <option value="name">按名称</option>
+            </select></label>
           </div>
-          <button class="button quiet danger" type="button" id="library-empty-trash" hidden>清空回收站</button>
         </div>
-        <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="library-query" type="search" aria-label="搜索导图名称" placeholder="搜索导图名称" maxlength="60" autocomplete="off"></label>
-      </div>
-      <p class="library-count" id="library-count" role="status">正在加载导图…</p>
-      <ul class="library-list" id="library-list"></ul>
-      <p class="library-empty" id="library-empty" hidden></p>
-      <p class="library-hint" id="library-warning" role="status" hidden></p>
+        <div id="library-columns" class="library-columns" aria-hidden="true" hidden><span>名称</span><span>修改时间</span></div>
+        <ul class="library-list" id="library-list"></ul>
+        <div class="library-empty" id="library-empty" hidden><p id="library-empty-message"></p></div>
+        <p class="library-hint" id="library-warning" role="status" hidden></p>
+      </section>
     </div>
+    <p id="library-context-hint" hidden>右键或按 Shift + F10 打开导图操作。</p>
+    <div id="library-context" class="library-context" role="group" aria-label="导图操作" hidden></div>
   </main>
   <input id="file-input" type="file" accept=".json,application/json" hidden>
-  <template id="library-map-icon"><span class="library-map-icon" aria-hidden="true"><svg class="icon"><use href="#i-map"/></svg></span></template>
   <div class="workspace" id="workspace" hidden>
     <main id="board" class="board" tabindex="-1" aria-label="思维导图画布" aria-keyshortcuts="Control+A Meta+A">
       <div class="editor-controls" id="editor-controls">
@@ -170,6 +186,7 @@
         </section>
       </div>
       <span id="save-status" role="status"><span id="save-text">正在加载…</span></span>
+      <div id="board-grid" class="board-grid" aria-hidden="true"></div>
       <div id="world" class="world">
         <svg id="connections" class="connections" width="1" height="1" aria-hidden="true"></svg>
         <svg id="annotations" class="connections map-annotations" width="1" height="1" role="group" aria-label="关系线"></svg>
@@ -178,6 +195,7 @@
           <path id="relation-preview-arrow" vector-effect="non-scaling-stroke"/>
         </svg>
         <div id="nodes" class="nodes"></div>
+        <div id="branch-toggles" class="branch-toggles" role="group" aria-label="分支折叠和展开"></div>
         <div id="drag-preview" class="drag-preview" aria-hidden="true" hidden></div>
         <svg id="drop-cue" class="connections drop-cue" width="1" height="1" aria-hidden="true" hidden>
           <path vector-effect="non-scaling-stroke"/>
