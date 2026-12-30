@@ -8,9 +8,10 @@ struct MapMindApp: App {
         WindowGroup {
             ContentView()
                 .frame(minWidth: 440, minHeight: 480)
+                .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1440, height: 900)
-        .windowStyle(.titleBar)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) { }
         }
@@ -18,6 +19,16 @@ struct MapMindApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        for window in NSApp.windows {
+            window.title = "枝序"
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.styleMask.insert(.fullSizeContentView)
+            window.backgroundColor = NSColor(srgbRed: 0x17 / 255, green: 0x1a / 255, blue: 0x20 / 255, alpha: 1)
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         NotificationCenter.default.post(name: .mapMindStopBackend, object: nil)
     }
@@ -29,12 +40,11 @@ extension Notification.Name {
 
 struct ContentView: View {
     @StateObject private var backend = BackendService()
-    @StateObject private var webModel = WebViewModel()
 
     var body: some View {
         Group {
             if let url = backend.url {
-                MapMindWebView(url: url, model: webModel)
+                MapMindWebView(url: url)
                     .ignoresSafeArea()
             } else if let error = backend.errorMessage {
                 VStack(spacing: 16) {
@@ -48,38 +58,12 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)
-                    HStack {
-                        Button("重试") { backend.start() }
-                        Button("打开数据目录") { backend.revealDataDirectory() }
-                    }
+                    Button("重试") { backend.start() }
                 }
                 .padding(32)
             } else {
                 ProgressView("正在启动 MapMind…")
                     .padding(32)
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    webModel.goHome()
-                } label: {
-                    Label("我的导图", systemImage: "house")
-                }
-                .disabled(backend.url == nil)
-
-                Button {
-                    webModel.reload()
-                } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
-                }
-                .disabled(backend.url == nil)
-
-                Button {
-                    backend.revealDataDirectory()
-                } label: {
-                    Label("数据目录", systemImage: "folder")
-                }
             }
         }
         .onAppear { backend.start() }

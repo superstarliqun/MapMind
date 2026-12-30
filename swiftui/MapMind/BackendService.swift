@@ -73,10 +73,6 @@ final class BackendService: ObservableObject {
         process = nil
     }
 
-    func revealDataDirectory() {
-        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: dataDirectory.path)
-    }
-
     private func locateProjectRoot() throws -> URL {
         let fileManager = FileManager.default
         let candidates: [URL?] = [

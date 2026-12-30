@@ -1,39 +1,8 @@
 import SwiftUI
 @preconcurrency import WebKit
 
-@MainActor
-final class WebViewModel: ObservableObject {
-    weak var webView: WKWebView?
-    private var baseURL: URL?
-
-    func setBaseURL(_ url: URL?) {
-        baseURL = url
-    }
-
-    func load(_ url: URL) {
-        baseURL = url
-        webView?.load(URLRequest(url: url))
-    }
-
-    func reload() {
-        if let baseURL {
-            load(baseURL)
-        } else {
-            webView?.reload()
-        }
-    }
-
-    func goHome() {
-        guard let baseURL else { return }
-        webView?.evaluateJavaScript("window.prepareDesktopClose?.() ?? true") { _, _ in
-            Task { @MainActor in self.load(baseURL) }
-        }
-    }
-}
-
 struct MapMindWebView: NSViewRepresentable {
     let url: URL
-    @ObservedObject var model: WebViewModel
 
     func makeCoordinator() -> Coordinator {
         Coordinator(origin: url)
@@ -42,17 +11,25 @@ struct MapMindWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        let macWindow = WKUserScript(
+            source: "document.documentElement.setAttribute('data-mac-window', '');",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        )
+        configuration.userContentController.addUserScript(macWindow)
+
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.autoresizingMask = [.width, .height]
-        model.webView = webView
-        model.load(url)
+        webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
-        model.setBaseURL(url)
+        if nsView.url != url {
+            nsView.load(URLRequest(url: url))
+        }
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
