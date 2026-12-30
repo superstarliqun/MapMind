@@ -78,6 +78,10 @@
     </aside>
     <div class="library-content">
       <header class="library-heading-row">
+        <div class="library-heading-meta">
+          <span class="library-heading-title">我的导图</span>
+          <span class="library-heading-sub">本地离线保存 · 自动同步</span>
+        </div>
         <div class="library-create">
           <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="library-query" type="search" aria-label="搜索导图名称" placeholder="搜索导图名称" maxlength="60" autocomplete="off"></label>
           <button class="button primary" type="button" id="library-blank" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新建导图</button>
@@ -97,6 +101,17 @@
         <div id="library-columns" class="library-columns" aria-hidden="true" hidden><span>名称</span><span>修改时间</span></div>
         <ul class="library-list" id="library-list"></ul>
         <div class="library-empty" id="library-empty" hidden><p id="library-empty-message"></p></div>
+        <section class="library-start" id="library-start" aria-label="快速开始" hidden>
+          <div class="library-start-copy">
+            <h3>把想法整理成一张导图</h3>
+            <p>新建空白导图开始构思，或导入已有的 JSON 文件继续编辑。</p>
+          </div>
+          <div class="library-start-actions">
+            <button class="button primary" type="button" id="start-blank" aria-label="快速开始：新建导图"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新建导图</button>
+            <button class="button quiet" type="button" id="start-import" aria-label="快速开始：导入 JSON"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>导入 JSON</button>
+          </div>
+          <p class="library-start-tip">小技巧：选中导图后按 Delete 可移至回收站，右键或点「⋯」可重命名、复制、移至回收站。</p>
+        </section>
         <p class="library-hint" id="library-warning" role="status" hidden></p>
       </section>
     </div>

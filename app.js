@@ -1737,6 +1737,10 @@ function renderLibrary() {
   const empty = $("library-empty");
   empty.hidden = maps.length > 0 || (inTrash && !query && library.trashInvalid.length > 0);
   $("library-empty-message").textContent = query ? "没有匹配的导图。" : inTrash ? "回收站为空。" : "还没有导图，可以新建或导入 JSON。";
+  const start = $("library-start");
+  start.hidden = inTrash || Boolean(query) || entries.length > 2;
+  $("start-blank").disabled = $("library-blank").disabled;
+  $("start-import").disabled = $("library-import").disabled;
   const warning = $("library-warning");
   const invalid = inTrash ? library.trashInvalid.length : library.invalid.length;
   warning.textContent = !fileMode ? "导图保存在此浏览器。" : invalid ? `已跳过 ${invalid} 个无法读取的 JSON 文件。` : "";
@@ -3211,6 +3215,8 @@ $("document-title").onkeydown = (event) => {
   if (event.key === "Enter" && !event.isComposing) $("document-title").blur();
 };
 $("library-import").onclick = $("import-map").onclick = () => $("file-input").click();
+$("start-blank").onclick = () => $("library-blank").click();
+$("start-import").onclick = () => $("library-import").click();
 $("file-input").onchange = async () => {
   const input = $("file-input");
   const file = input.files[0];
@@ -3466,6 +3472,8 @@ boot().catch((error) => {
   for (const button of libraryHome.querySelectorAll(".library-create button")) {
     button.disabled = false;
   }
+  $("start-blank").disabled = false;
+  $("start-import").disabled = false;
   libraryHome.setAttribute("aria-busy", "false");
   const preview = $("reload-preview");
   preview.hidden = true;

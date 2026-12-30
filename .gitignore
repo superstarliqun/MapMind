@@ -3,3 +3,4 @@ dist/
 /data/
 .DS_Store
 swiftui/build/
+.codebuddy/
