@@ -45,11 +45,7 @@ final class DraggableWebView: WKWebView {
     override func mouseDown(with event: NSEvent) {
         if let window, event.locationInWindow.y >= window.frame.height - dragHeight {
             if event.clickCount == 2 {
-                if event.modifierFlags.contains(.option) {
-                    window.toggleFullScreen(nil)
-                } else {
-                    window.zoom(nil)
-                }
+                window.toggleFullScreen(nil)
             } else {
                 window.performDrag(with: event)
             }

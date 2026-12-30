@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.styleMask.insert(.fullSizeContentView)
+            window.collectionBehavior.insert(.fullScreenPrimary)
             window.backgroundColor = NSColor(srgbRed: 0x17 / 255, green: 0x1a / 255, blue: 0x20 / 255, alpha: 1)
         }
     }
