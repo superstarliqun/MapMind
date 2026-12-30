@@ -18,7 +18,7 @@ struct MapMindWebView: NSViewRepresentable {
         )
         configuration.userContentController.addUserScript(macWindow)
 
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = DraggableWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.autoresizingMask = [.width, .height]
@@ -35,6 +35,19 @@ struct MapMindWebView: NSViewRepresentable {
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
         nsView.navigationDelegate = nil
         nsView.uiDelegate = nil
+    }
+}
+
+final class DraggableWebView: WKWebView {
+    // Matches --window-drag-height: 28px in styles.css for [data-mac-window].
+    private let dragHeight: CGFloat = 28
+
+    override func mouseDown(with event: NSEvent) {
+        if let window, event.locationInWindow.y >= window.frame.height - dragHeight {
+            window.performDrag(with: event)
+        } else {
+            super.mouseDown(with: event)
+        }
     }
 }
 
