@@ -5,6 +5,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
 
+const example = require("./fixtures/example-map.json");
 const serverModule = pathToFileURL(path.join(__dirname, "..", "server.mjs")).href;
 
 async function createBlankFromEditor(page) {
@@ -12,6 +13,15 @@ async function createBlankFromEditor(page) {
   const home = page.getByRole("main", { name: "我的导图" });
   await home.getByRole("button", { name: "新建导图", exact: true }).click();
   await page.locator("#board").waitFor();
+}
+
+async function seedExample(page) {
+  await page.addInitScript((fixture) => {
+    const key = "zhixu.mindmap.v1";
+    if (location.protocol.startsWith("http") && !localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify(fixture));
+    }
+  }, example);
 }
 
 function trackReady(page) {
@@ -57,6 +67,7 @@ async function withServer(fn, { isolated = false } = {}) {
 async function testAnnotationsAndRemovedUi(browser, baseUrl) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   trackReady(page);
+  await seedExample(page);
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -125,10 +136,50 @@ async function testAnnotationsAndRemovedUi(browser, baseUrl) {
     assert.notEqual(await backgroundOf("取消连线"), idleBackground);
     assert.equal(await preview.getAttribute("data-snapped"), null);
     assert.ok(await page.locator("#relation-preview-line").getAttribute("d"));
+    await canvas.hover({ position: { x: 80, y: 350 } });
     await button(second).hover();
     assert.equal(await button(second).getAttribute("data-annotation-target"), "");
     assert.equal(await preview.getAttribute("data-snapped"), "");
     const snappedPath = await page.locator("#relation-preview-line").getAttribute("d");
+    assert.match(snappedPath, / Q /);
+    const smoothedPaths = await page.evaluate(() => {
+      const boxes = new Map([
+        ["start", { x: 0, y: 0, width: 20, height: 20 }],
+        ["end", { x: 120, y: 0, width: 20, height: 20 }],
+      ]);
+      const pathFor = (points) => MapAnnotations.preview(boxes, "start", "end", { x: 130, y: 10 }, points).path;
+      return {
+        wobble: pathFor([{ x: 40, y: 12 }, { x: 60, y: 8 }, { x: 82, y: 13 }, { x: 102, y: 9 }]),
+        turn: pathFor([{ x: 40, y: 11 }, { x: 60, y: 44 }, { x: 88, y: 45 }, { x: 103, y: 10 }]),
+      };
+    });
+    assert.equal(smoothedPaths.wobble, "M 20 10 L 120 10");
+    assert.match(smoothedPaths.turn, / Q 60 44 /);
+    const moveGeometry = await page.evaluate(() => {
+      const box = (x, y) => ({ x, y, width: 20, height: 20 });
+      const original = new Map([
+        ["a", box(0, 0)], ["b", box(160, 0)],
+        ["c", box(0, 240)], ["d", box(160, 240)], ["blocker", box(80, 500)],
+      ]);
+      const relations = [
+        { id: "near", from: "a", to: "b", label: "依赖", style: "straight", color: 0 },
+        { id: "far", from: "c", to: "d", label: "记录", style: "curved", color: 0 },
+      ];
+      const baseline = MapAnnotations.geometry({ relations }, null, original);
+      const shifted = new Map(original);
+      shifted.set("blocker", box(80, 0));
+      const crossing = MapAnnotations.moveGeometry(baseline, original, shifted, new Set(["blocker"]));
+      const full = MapAnnotations.geometry({ relations }, null, shifted);
+      shifted.set("d", box(200, 230));
+      const follow = MapAnnotations.moveGeometry(baseline, original, shifted, new Set(["blocker", "d"]));
+      return {
+        crossingMatches: JSON.stringify(crossing) === JSON.stringify(full),
+        endpointMatches: JSON.stringify(follow) === JSON.stringify(MapAnnotations.geometry({ relations }, null, shifted)),
+        farReused: crossing[1] === baseline[1],
+        labelMoved: crossing[0].label.y !== baseline[0].label.y,
+      };
+    });
+    assert.deepEqual(moveGeometry, { crossingMatches: true, endpointMatches: true, farReused: true, labelMoved: true });
     await button(second).click();
     const editor = page.getByRole("region", { name: "编辑关系线" });
     assert.equal(await editor.isVisible(), false);
@@ -237,6 +288,7 @@ async function testAnnotationsAndRemovedUi(browser, baseUrl) {
 async function testAppearanceAndExports(browser, baseUrl) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   trackReady(page);
+  await seedExample(page);
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -354,6 +406,7 @@ async function testAppearanceAndExports(browser, baseUrl) {
 async function runMainFlow(browser, baseUrl) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     trackReady(page);
+    await seedExample(page);
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -632,12 +685,20 @@ async function runMainFlow(browser, baseUrl) {
     await board.press("0");
     assert.equal(await page.locator("#zoom-reset").textContent(), initialZoom);
     const beforePan = await canvasTransform();
+    const panLayer = page.locator("#canvas-pan-layer");
     const grid = page.locator("#board-grid");
     const gridBeforePan = await grid.boundingBox();
     await page.mouse.move(80, 160);
     await page.mouse.down();
     await page.mouse.move(139, 181, { steps: 12 });
+    await page.waitForFunction(() => {
+      const matrix = new DOMMatrixReadOnly(document.getElementById("canvas-pan-layer").style.transform);
+      return matrix.e === 59 && matrix.f === 21;
+    });
+    assert.equal(await canvasTransform(), beforePan);
+    assert.deepEqual(await grid.boundingBox(), gridBeforePan);
     await page.mouse.up();
+    assert.equal(await panLayer.evaluate((node) => node.style.transform), "");
     const afterPan = await canvasTransform();
     assert.deepEqual(await grid.boundingBox(), gridBeforePan);
     assert.equal(await grid.evaluate((node) => getComputedStyle(node).transform), "none");
@@ -1613,7 +1674,7 @@ async function runMainFlow(browser, baseUrl) {
     mobile.on("pageerror", (error) => errors.push(error.message));
     await mobile.goto(baseUrl);
     assert.ok(await mobile.locator("#library-home").evaluate((node) => node.scrollWidth <= node.clientWidth));
-    const sample = await mobile.evaluate(() => JSON.stringify(MindMap.example()));
+    const sample = JSON.stringify(example);
     await mobile.locator("#file-input").setInputFiles({ name: "mobile.json", mimeType: "application/json", buffer: Buffer.from(sample) });
     await mobile.waitForFunction(() => document.querySelectorAll(".topic").length === 15);
     await mobile.getByRole("button", { name: "文公系统", exact: true }).waitFor();
@@ -1692,6 +1753,7 @@ async function runMainFlow(browser, baseUrl) {
 async function testFileStorage(browser, baseUrl, dataDir) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   trackReady(page);
+  await seedExample(page);
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -1828,6 +1890,7 @@ async function testFileStorage(browser, baseUrl, dataDir) {
 async function testLibraryHome(browser, baseUrl, browserStorage) {
   const page = await browser.newPage();
   trackReady(page);
+  await seedExample(page);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   if (browserStorage) await page.route("**/api/**", (route) => route.abort());
@@ -2457,9 +2520,22 @@ async function testLargeMapEditingAndDragging(browser, baseUrl) {
     await page.evaluate(() => {
       const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
       const measured = new Set();
+      const relation = document.querySelector('.map-annotation[data-id="large-relation"]');
+      const line = document.querySelector('.connection[data-id="large-child-0"] path');
+      const getLength = line.getTotalLength.bind(line);
+      let unchangedLineReads = 0;
+      line.getTotalLength = () => {
+        unchangedLineReads += 1;
+        return getLength();
+      };
       window.finishDropMeasurements = () => {
         Object.defineProperty(HTMLElement.prototype, "offsetWidth", descriptor);
-        return [...measured].sort();
+        delete line.getTotalLength;
+        return {
+          measured: [...measured].sort(),
+          sameRelation: relation === document.querySelector('.map-annotation[data-id="large-relation"]'),
+          unchangedLineReads,
+        };
       };
       Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
         ...descriptor,
@@ -2470,7 +2546,9 @@ async function testLargeMapEditingAndDragging(browser, baseUrl) {
       });
     });
     await page.mouse.up();
-    assert.deepEqual(await page.evaluate(() => window.finishDropMeasurements()), ["large-leaf", "large-source"]);
+    assert.deepEqual(await page.evaluate(() => window.finishDropMeasurements()), {
+      measured: ["large-source"], sameRelation: true, unchangedLineReads: 0,
+    });
     await page.locator("#board[data-drop-motion]").waitFor({ state: "detached" });
     const sourceLevel = () => topic("large-source").getAttribute("data-level");
     assert.equal(await sourceLevel(), "2");

@@ -1,8 +1,15 @@
 import { app, BrowserWindow, dialog, protocol } from "electron";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { createFileServer } from "../server.mjs";
+
+// Resolve the existing profile before changing the desktop display name.
+const profile = app.getPath("userData");
+mkdirSync(profile, { recursive: true });
+app.setPath("userData", profile);
+app.setName("MapMind");
 
 const scheme = "zhixu";
 const appUrl = `${scheme}://app/`;
@@ -61,11 +68,12 @@ async function confirmClose(window) {
 
 function openWindow() {
   const window = new BrowserWindow({
-    title: "枝序",
+    title: app.getName(),
     width: 1440,
     height: 900,
     minWidth: 440,
     minHeight: 480,
+    ...(process.platform === "darwin" ? { titleBarStyle: "hidden", backgroundColor: "#25272a" } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   mainWindow = window;
@@ -112,7 +120,7 @@ if (!app.requestSingleInstanceLock()) {
     await openWindow();
   }).catch((error) => {
     console.error(error);
-    dialog.showErrorBox("枝序无法启动", error.message);
+    dialog.showErrorBox("MapMind 无法启动", error.message);
     app.exit(1);
   });
 }

@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "title": "文公系统",
+  "layout": "right",
+  "lineStyle": "rounded",
+  "root": {
+    "id": "fixture-1",
+    "text": "文公系统",
+    "note": "",
+    "color": 0,
+    "side": "right",
+    "children": [
+      {
+        "id": "fixture-2",
+        "text": "督办立项",
+        "note": "",
+        "color": 1,
+        "side": "right",
+        "children": [
+          {
+            "id": "fixture-3",
+            "text": "起草督办事项",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": []
+          },
+          {
+            "id": "fixture-4",
+            "text": "批量导入",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "fixture-5",
+        "text": "任务分办与异议处理",
+        "note": "",
+        "color": 2,
+        "side": "left",
+        "children": [
+          {
+            "id": "fixture-6",
+            "text": "按部门分派",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": []
+          },
+          {
+            "id": "fixture-7",
+            "text": "登记与复核异议",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "fixture-8",
+        "text": "承办与审核",
+        "note": "",
+        "color": 3,
+        "side": "right",
+        "children": [
+          {
+            "id": "fixture-9",
+            "text": "待办事项",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": []
+          },
+          {
+            "id": "fixture-10",
+            "text": "提交审核",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "fixture-11",
+        "text": "督办监控",
+        "note": "",
+        "color": 4,
+        "side": "left",
+        "children": [
+          {
+            "id": "fixture-12",
+            "text": "部门任务库",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": [
+              {
+                "id": "fixture-13",
+                "text": "查看本部门在办与办结事项",
+                "note": "",
+                "color": null,
+                "side": "right",
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "fixture-14",
+            "text": "督办工作台",
+            "note": "",
+            "color": null,
+            "side": "right",
+            "children": [
+              {
+                "id": "fixture-15",
+                "text": "查看分管范围内的督办事项",
+                "note": "",
+                "color": null,
+                "side": "right",
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "free": []
+}

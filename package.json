@@ -18,7 +18,8 @@
   },
   "build": {
     "appId": "app.zhixu.mindmap",
-    "artifactName": "Zhixu-${version}-${arch}.${ext}",
+    "productName": "MapMind",
+    "artifactName": "MapMind-${version}-${arch}.${ext}",
     "files": [
       "desktop/main.mjs",
       "server.mjs",
@@ -30,11 +31,20 @@
       "app.js"
     ],
     "mac": {
+      "icon": "desktop/assets/zhixu-icon.icns",
       "category": "public.app-category.productivity",
-      "target": "dmg"
+      "target": "dmg",
+      "extendInfo": {
+        "CFBundleDisplayName": "MapMind"
+      }
     },
     "win": {
+      "icon": "desktop/assets/zhixu-icon.ico",
       "target": "nsis"
+    },
+    "nsis": {
+      "installerIcon": "desktop/assets/zhixu-icon.ico",
+      "uninstallerIcon": "desktop/assets/zhixu-icon.ico"
     }
   },
   "devDependencies": {

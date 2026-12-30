@@ -6,10 +6,11 @@ const { resolve } = require("node:path");
 
 const source = fs.readFileSync(resolve(__dirname, "../model.js"), "utf8");
 const model = vm.runInNewContext(`${source}\nMindMap;`);
+const example = require("./fixtures/example-map.json");
 const parse = (document) => model.parse(JSON.stringify(document));
 
 test("外观覆盖随导图保存，旧导图和默认间距兼容", () => {
-  const document = model.example();
+  const document = model.clone(example);
   assert.equal(model.appearanceFor(parse(document)).horizontalGap, 44);
   document.theme = "briefing";
   document.appearance = { background: "#224466", grid: false, horizontalGap: 96, verticalGap: 34 };
@@ -29,13 +30,18 @@ test("外观覆盖随导图保存，旧导图和默认间距兼容", () => {
 });
 
 test("关系线往返，并随节点删除和分支排序清理", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [first, second, third] = document.root.children;
   document.relations = [{ id: "link", from: first.id, to: third.id, label: "依赖", color: 2, style: "dashed" }];
   assert.equal(JSON.stringify(parse(document)), JSON.stringify(document));
   document.relations[0].to = "missing";
   assert.throws(() => parse(document), /关系线数据无效/);
   document.relations[0].to = third.id;
+  document.relations[0].route = [{ x: 40, y: -20 }, { x: 80, y: -40 }];
+  assert.equal(JSON.stringify(parse(document)), JSON.stringify(document));
+  document.relations[0].route[0].x = model.limits.coordinate + 1;
+  assert.throws(() => parse(document), /关系线数据无效/);
+  document.relations[0].route[0].x = 40;
   document.root.children.splice(1, 2, third, second);
   assert.equal(JSON.stringify(parse(document)), JSON.stringify(document));
   document.root.children = [second];
@@ -45,14 +51,14 @@ test("关系线往返，并随节点删除和分支排序清理", () => {
 });
 
 test("旧导图中的分支概括导入时忽略", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [first, second] = document.root.children;
   document.relations = [{ id: "link", from: first.id, to: second.id, label: "依赖", color: 2, style: "curved" }];
   document.summaries = [{ id: "group", parent: document.root.id, members: [first.id, second.id], label: "审批", color: 4 }];
   const parsed = parse(document);
   assert.equal(parsed.summaries, undefined);
   assert.equal(parsed.relations.length, 1);
-  const summariesOnly = model.example();
+  const summariesOnly = model.clone(example);
   summariesOnly.summaries = [{ id: "group", parent: summariesOnly.root.id, members: [summariesOnly.root.children[0].id, summariesOnly.root.children[1].id], label: "审批", color: 4 }];
   const withoutRelations = parse(summariesOnly);
   assert.equal(withoutRelations.summaries, undefined);
@@ -60,7 +66,7 @@ test("旧导图中的分支概括导入时忽略", () => {
 });
 
 test("保留备注、分支方向与导图版本", () => {
-  const document = model.example();
+  const document = model.clone(example);
   document.root.children[1].note = "验收备注";
   document.layout = "balanced";
   assert.equal(JSON.stringify(parse(document)), JSON.stringify(document));
@@ -133,7 +139,7 @@ test("圆角折线让错开摆放的同侧主题共用主干并保留原端点",
 });
 
 test("旧版单条线型在导入和粘贴时迁移到全局线型", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [child] = document.root.children;
   child.lineStyle = "arc";
   assert.equal(parse(document).lineStyle, "rounded");
@@ -144,7 +150,7 @@ test("旧版单条线型在导入和粘贴时迁移到全局线型", () => {
 });
 
 test("导图和剪贴板保留节点宽度，导入拒绝超出范围的宽度", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [child] = document.root.children;
   child.width = 320;
   assert.equal(parse(document).root.children[0].width, 320);
@@ -172,7 +178,7 @@ test("查找标题和备注，按字面替换自由节点中的特殊字符", ()
 });
 
 test("拒绝重复 ID、未知版本和无效颜色", () => {
-  const duplicate = model.example();
+  const duplicate = model.clone(example);
   duplicate.root.children[0].id = duplicate.root.id;
   assert.throws(() => parse(duplicate), /主题数据无效/);
   const wrongVersion = model.blank();
@@ -203,7 +209,7 @@ test("支持最多 500 个主题及 32 层分支", () => {
 });
 
 test("多行高主题在向右布局中留出完整高度", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const entries = model.index(document.root);
   const measurements = new Map([...entries].map(([id]) => [id, { width: 130, height: 42 }]));
   const [first, second] = document.root.children;
@@ -216,7 +222,7 @@ test("多行高主题在向右布局中留出完整高度", () => {
 });
 
 test("手动移动分支会带动后代，保持父子关系和其他分支位置", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [branch, sibling] = document.root.children;
   const [child] = branch.children;
   const measurements = new Map([...model.index(document.root).keys()].map((id) => [id, { width: 100, height: 40 }]));
@@ -256,7 +262,7 @@ test("兼容无自由节点字段的旧文件，校验独立节点及坐标", ()
 });
 
 test("复制合并祖先和后代的选择，保留备注、颜色与自由位置", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const parent = document.root.children[0];
   parent.note = "复制备注";
   const child = parent.children[0];
@@ -294,7 +300,7 @@ test("剪切的主题保留原 ID，已存在的 ID 会重新生成", () => {
 });
 
 test("换父节点允许跨分支，但拒绝中心、重复挂载、循环和超深层级", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [source, target] = document.root.children;
   const descendant = source.children[0];
   const free = model.topic("自由主题");
@@ -323,7 +329,7 @@ test("换父节点允许跨分支，但拒绝中心、重复挂载、循环和�
 });
 
 test("同级排序移除源位置后仍能按目标的上方或下方插入", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const [first, second, third, fourth] = document.root.children;
   const entries = model.index(document.root);
   const order = (source, target, place, adoptSide = false) =>
@@ -348,7 +354,7 @@ test("同级排序移除源位置后仍能按目标的上方或下方插入", ()
 });
 
 test("一键整理清除偏移并规范根分支方向，重复调用无变化", () => {
-  const document = model.example();
+  const document = model.clone(example);
   const entries = model.index(document.root);
   const measurements = new Map([...entries.keys()].map((id) => [id, { width: 100, height: 40 }]));
   const clean = model.layout(document.root, measurements, "right");
@@ -367,7 +373,7 @@ test("一键整理清除偏移并规范根分支方向，重复调用无变化",
   }
   assert.equal(model.tidy(document, measurements, model.appearanceFor(document)), false);
 
-  const balanced = model.example();
+  const balanced = model.clone(example);
   const balancedEntries = model.index(balanced.root);
   const balancedSizes = new Map([...balancedEntries.keys()].map((id) => [id, { width: 100, height: 40 }]));
   balanced.layout = "balanced";

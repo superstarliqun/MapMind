@@ -137,7 +137,7 @@ const MindMap = (() => {
     ["bus", "靠边折线"],
     ["soft", "柔和折线"],
   ];
-  const limits = { nodes: 500, depth: 32, coordinate: 100000, minTopicWidth: 32, maxTopicWidth: 800 };
+  const limits = { nodes: 500, depth: 32, coordinate: 100000, minTopicWidth: 32, maxTopicWidth: 800, relationPoints: 64 };
   const relationStyles = [["curved", "曲线"], ["dashed", "虚线"], ["straight", "直线"]];
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const validLineStyle = (style) => lineStyles.some(([id]) => id === style);
@@ -145,16 +145,6 @@ const MindMap = (() => {
   function topic(text, color = null, children = [], side = "right") {
     const id = globalThis.crypto?.randomUUID?.() ?? `topic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     return { id, text, note: "", color, side, children };
-  }
-
-  function example() {
-    const root = topic("文公系统", 0, [
-      topic("督办立项", 1, [topic("起草督办事项"), topic("批量导入")]),
-      topic("任务分办与异议处理", 2, [topic("按部门分派"), topic("登记与复核异议")], "left"),
-      topic("承办与审核", 3, [topic("待办事项"), topic("提交审核")]),
-      topic("督办监控", 4, [topic("部门任务库", null, [topic("查看本部门在办与办结事项")]), topic("督办工作台", null, [topic("查看分管范围内的督办事项")])], "left"),
-    ]);
-    return { version: 1, title: "文公系统", layout: "right", lineStyle: defaultLineStyle, root, free: [] };
   }
 
   function blank() {
@@ -269,7 +259,12 @@ const MindMap = (() => {
       const pair = JSON.stringify([from, to].sort());
       if (pairs.has(pair)) throw new Error(error);
       pairs.add(pair);
-      return { id, from, to, label, color, style };
+      const relation = { id, from, to, label, color, style };
+      if (item.route !== undefined) {
+        if (!Array.isArray(item.route) || !item.route.length || item.route.length > limits.relationPoints) throw new Error(error);
+        relation.route = item.route.map((point) => readPosition(point, error));
+      }
+      return relation;
     });
   }
 
@@ -529,7 +524,7 @@ const MindMap = (() => {
 
   return {
     colors, themes, defaultTheme, themeFor, appearanceFor, topicVisual, appearanceDefaults, appearanceLimits,
-    lineStyles, relationStyles, limits, clone, topic, example, blank, parse, index,
+    lineStyles, relationStyles, limits, clone, topic, blank, parse, index,
     reconcileAnnotations, canReparent, siblingOrder, copyBranches, readClipboard, searchTopics, layout, tidy, edgePath, roundedFork,
   };
 })();

@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const board = $("board");
+const panLayer = $("canvas-pan-layer");
 const world = $("world");
 const editorControls = $("editor-controls");
 const canvasControls = ".editor-controls, .board-footer, #context-actions, textarea";
@@ -10,6 +11,7 @@ const libraryContext = $("library-context");
 const nodeLayer = $("nodes");
 const branchToggleLayer = $("branch-toggles");
 const branchToggles = new Map();
+const branchAnchors = new WeakMap();
 const connections = $("connections");
 const annotationLayer = $("annotations");
 const relationSettings = $("relation-settings");
@@ -28,6 +30,7 @@ const redoStack = [];
 const libraryDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 const libraryNameOrder = new Intl.Collator("zh-CN", { numeric: true });
 const view = { x: 0, y: 0, zoom: 1 };
+const worldOrigin = { x: 0, y: 0 };
 let viewFrame = null;
 let viewSaveTimer;
 let displayedZoom;
@@ -56,6 +59,8 @@ let topicElements = new Map();
 let treeLines = new Map();
 let annotationShapes = [];
 let relationSource;
+let relationTrack = [];
+let relationSampleStep = 6;
 let relationTarget;
 let editedRelationId;
 let searchRoot;
@@ -107,10 +112,8 @@ function restoreLocal() {
       }
     }
   } catch {
-    // Start with the example when storage cannot be read.
+    // Unavailable or invalid storage starts with an empty library.
   }
-  const example = MindMap.example();
-  documents.set(example.root.id, example);
   return { ...result, persisted: false };
 }
 
@@ -395,6 +398,7 @@ function render({ nodeMove = false } = {}) {
   const reuseTopics = nodeMove && !editor && !drag;
   const previousEntries = entries;
   const previousMeasurements = measurements;
+  const previousPositions = positions;
   entries = MindMap.index(workspace.root, workspace.free);
   const theme = MindMap.themeFor(workspace);
   const appearance = MindMap.appearanceFor(workspace);
@@ -404,6 +408,7 @@ function render({ nodeMove = false } = {}) {
     board.style.setProperty("--map-grid", appearance.grid ? theme.grid : "transparent");
     board.classList.toggle("square-grid", theme.gridStyle === "lines");
     $("document-title").value = workspace.title;
+    $("window-document-title").textContent = workspace.title;
     $("settings-layout").value = workspace.layout;
     document.title = `${workspace.title} · 枝序`;
   }
@@ -432,11 +437,11 @@ function render({ nodeMove = false } = {}) {
       }
       nodeLayer.append(button);
     }
-    const sameDepth = previous?.depth === entry.depth;
-    if (!sameDepth) {
-      const level = String(entry.depth);
-      if (button.dataset.level !== level) button.dataset.level = level;
-    } else {
+    const level = String(entry.depth);
+    if (button.dataset.level !== level) button.dataset.level = level;
+    // The stylesheet gives all levels below the first branch the same metrics.
+    const sameSizeTier = previous && Math.min(previous.depth, 2) === Math.min(entry.depth, 2);
+    if (sameSizeTier) {
       measurements.set(id, previousMeasurements.get(id));
     }
     if (!previous) {
@@ -451,7 +456,7 @@ function render({ nodeMove = false } = {}) {
         : entry.node.width;
       setTopicWidth(button, width);
     }
-    if (!sameDepth || previous.color !== entry.color) setTopicColors(button, entry, theme);
+    if (!sameSizeTier || previous.color !== entry.color) setTopicColors(button, entry, theme);
     rendered.set(id, button);
     existing.delete(id);
   }
@@ -462,8 +467,11 @@ function render({ nodeMove = false } = {}) {
   }
 
   layoutTopics(appearance);
+  let sameVisibility = reuseTopics;
   for (const [id, element] of rendered) {
     const visible = positions.has(id);
+    if (reuseTopics && previousPositions.has(id) === visible) continue;
+    sameVisibility = false;
     if (element.hasAttribute("data-collapsed-descendant") === visible) {
       element.toggleAttribute("data-collapsed-descendant", !visible);
     }
@@ -474,8 +482,18 @@ function render({ nodeMove = false } = {}) {
   if (!selectedIds.has(selection)) selection = selectedIds.values().next().value ?? null;
   if (editor) alignEditor(rendered.get(editor.dataset.id));
   drawCanvasTree(theme);
-  annotationShapes = MapAnnotations.geometry(workspace, entries, positions);
-  MapAnnotations.draw(annotationLayer, annotationShapes, entries, theme);
+  if (sameVisibility) {
+    const changed = new Set();
+    for (const [id, box] of positions) {
+      const old = previousPositions.get(id);
+      if (old.x !== box.x || old.y !== box.y || old.width !== box.width || old.height !== box.height) changed.add(id);
+    }
+    annotationShapes = MapAnnotations.moveGeometry(annotationShapes, previousPositions, positions, changed);
+    MapAnnotations.updateGeometry(annotationLayer, annotationShapes);
+  } else {
+    annotationShapes = MapAnnotations.geometry(workspace, entries, positions);
+    MapAnnotations.draw(annotationLayer, annotationShapes, entries, theme);
+  }
   syncRelationSettings();
   if (!reuseTopics) {
     syncLineSettings();
@@ -515,14 +533,39 @@ function syncBranchToggles(paths, theme) {
   const forks = new Map(paths.filter(({ trunkDirection }) => trunkDirection)
     .map(({ id, trunkDirection, anchor }) => [`${trunkDirection}:${id}`, anchor]));
   const { horizontalGap } = MindMap.appearanceFor(workspace);
+  const updates = [];
+  for (const [id, box] of positions) {
+    const { node, depth, color } = entries.get(id);
+    if (!node.children.length) continue;
+    const visibleChildren = node.children.filter((child) => positions.has(child.id));
+    const child = visibleChildren.find(({ id }) => connectionDirection(box, positions.get(id)) === 1) ?? visibleChildren[0];
+    const isCenter = node === workspace.root;
+    const leftOnly = isCenter && workspace.layout === "balanced" && node.children.every(({ side }) => side === "left");
+    const direction = child ? connectionDirection(box, positions.get(child.id)) : (leftOnly ? -1 : 1);
+    const gap = horizontalGap + (isCenter ? 16 : 0);
+    const branchY = theme.detail === "underline" && depth >= 2 ? box.y + box.height - 1 : box.y + box.height / 2;
+    const edgeX = direction === 1 ? box.x + box.width : box.x;
+    let anchor = forks.get(`${direction}:${id}`);
+    if (!anchor && child) {
+      const line = treeLines.get(`0:${child.id}`).firstElementChild;
+      const path = line.getAttribute("d");
+      let cached = branchAnchors.get(line);
+      if (cached?.path !== path || cached.gap !== gap) {
+        cached = { path, gap, anchor: line.getPointAtLength(Math.min(gap / 2, line.getTotalLength() / 2)) };
+        branchAnchors.set(line, cached);
+      }
+      anchor = cached.anchor;
+    }
+    const stub = Math.min(18, gap / 2);
+    updates.push({ id, node, color, direction, stub, left: `${anchor?.x ?? edgeX + direction * stub}px`, top: `${anchor?.y ?? branchY}px` });
+  }
+  // Finish SVG geometry reads before updating the branch buttons.
   for (const [id, control] of branchToggles) {
     if (positions.has(id) && entries.get(id).node.children.length) continue;
     control.remove();
     branchToggles.delete(id);
   }
-  for (const [id, box] of positions) {
-    const { node, depth, color } = entries.get(id);
-    if (!node.children.length) continue;
+  for (const { id, node, color, direction, stub, left, top } of updates) {
     let control = branchToggles.get(id);
     if (!control) {
       control = document.createElement("button");
@@ -543,25 +586,9 @@ function syncBranchToggles(paths, theme) {
       control.setAttribute("aria-label", label);
       control.title = label;
     }
-    const visibleChildren = node.children.filter((child) => positions.has(child.id));
-    const child = visibleChildren.find(({ id }) => connectionDirection(box, positions.get(id)) === 1) ?? visibleChildren[0];
-    const isCenter = node === workspace.root;
-    const leftOnly = isCenter && workspace.layout === "balanced" && node.children.every(({ side }) => side === "left");
-    const direction = child ? connectionDirection(box, positions.get(child.id)) : (leftOnly ? -1 : 1);
-    const gap = horizontalGap + (isCenter ? 16 : 0);
-    const branchY = theme.detail === "underline" && depth >= 2 ? box.y + box.height - 1 : box.y + box.height / 2;
-    const edgeX = direction === 1 ? box.x + box.width : box.x;
-    let anchor = forks.get(`${direction}:${id}`);
-    if (!anchor && child) {
-      const line = treeLines.get(`0:${child.id}`).firstElementChild;
-      anchor = line.getPointAtLength(Math.min(gap / 2, line.getTotalLength() / 2));
-    }
-    const stub = Math.min(18, gap / 2);
-    const left = `${anchor?.x ?? edgeX + direction * stub}px`;
     control.toggleAttribute("data-left", direction === -1);
     control.style.setProperty("--branch-color", theme.treeEdge ?? theme.colors[color].edge);
     control.style.setProperty("--branch-stub", `${stub}px`);
-    const top = `${anchor?.y ?? branchY}px`;
     if (control.style.left !== left) control.style.left = left;
     if (control.style.top !== top) control.style.top = top;
   }
@@ -975,7 +1002,10 @@ function editSelectedTopic() {
 }
 
 function paintView() {
+  worldOrigin.x = view.x;
+  worldOrigin.y = view.y;
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+  panLayer.style.removeProperty("transform");
   if (displayedZoom !== view.zoom) {
     displayedZoom = view.zoom;
     $("zoom-reset").textContent = `${Math.round(view.zoom * 100)}%`;
@@ -997,6 +1027,12 @@ function queueViewTransform() {
   if (viewFrame !== null) return;
   viewFrame = requestAnimationFrame(() => {
     viewFrame = null;
+    if (drag?.mode === "pan" && drag.moved && displayedZoom === view.zoom) {
+      const x = view.x - worldOrigin.x;
+      const y = view.y - worldOrigin.y;
+      panLayer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      return;
+    }
     paintView();
     clearTimeout(viewSaveTimer);
     if (drag?.mode !== "pan" || !drag.moved) viewSaveTimer = setTimeout(saveView, 150);
@@ -1950,6 +1986,8 @@ window.addEventListener("resize", hideToolHint);
 function setRelationMode(source) {
   const wasActive = relationSource !== undefined;
   relationSource = source;
+  relationTrack = [];
+  relationSampleStep = 6;
   const active = source !== undefined;
   clearRelationPreview();
   const button = $("add-relation");
@@ -1976,15 +2014,16 @@ function startRelation() {
   setMapSettings(false);
   if (selectedIds.size === 2) return connectTopics(...selectedIds);
   setRelationMode(selectedIds.size === 1 ? selection : null);
-  toast(relationSource === null ? "点击关系线的起点。" : "点击另一主题完成连线，按 Esc 取消。");
+  toast(relationSource === null ? "点击关系线的起点。" : "移动鼠标画出路线，点击另一主题完成连线。按 Esc 取消。");
 }
 
-function chooseRelationTopic(id) {
+function chooseRelationTopic(id, followPointer = false) {
   if (relationSource === null) {
     setRelationMode(id);
-    toast("点击另一主题完成连线，按 Esc 取消。");
+    toast("移动鼠标画出路线，点击另一主题完成连线。按 Esc 取消。");
   } else if (id !== relationSource) {
-    connectTopics(relationSource, id);
+    const route = followPointer ? MapAnnotations.storeRoute(positions, relationSource, id, relationTrack) : [];
+    connectTopics(relationSource, id, route);
   } else {
     toast("请选择不同的终点主题。");
   }
@@ -2000,8 +2039,21 @@ function updateRelationPreview(event) {
   if (event.target.closest(canvasControls)) return clearRelationPreview();
   const target = event.target.closest(".topic");
   const id = target?.dataset.id;
-  if (id === relationSource) return clearRelationPreview();
-  const shape = MapAnnotations.preview(positions, relationSource, id, worldPoint(boardPoint(event)));
+  if (id === relationSource) {
+    relationTrack = [];
+    relationSampleStep = 6;
+    return clearRelationPreview();
+  }
+  const point = worldPoint(boardPoint(event));
+  const last = relationTrack.at(-1);
+  if (!last || Math.hypot(point.x - last.x, point.y - last.y) * view.zoom >= relationSampleStep) {
+    if (relationTrack.length === MindMap.limits.relationPoints) {
+      relationTrack = relationTrack.filter((_, index) => index % 2 === 0);
+      relationSampleStep *= 2;
+    }
+    relationTrack.push(point);
+  }
+  const shape = MapAnnotations.preview(positions, relationSource, id, point, relationTrack);
   if (!shape) return clearRelationPreview();
   if (relationTarget !== target) {
     relationTarget?.removeAttribute("data-annotation-target");
@@ -2014,13 +2066,14 @@ function updateRelationPreview(event) {
   relationPreview.removeAttribute("hidden");
 }
 
-function connectTopics(from, to) {
+function connectTopics(from, to, route = []) {
   setRelationMode(undefined);
   const relations = workspace.relations ?? [];
   const existing = relations.find((item) => (item.from === from && item.to === to) || (item.from === to && item.to === from));
   if (existing) return toast("两个主题之间已有关系线，点击现有连线可编辑。");
   if (relations.length >= MindMap.limits.nodes) return toast("已达到关系线数量上限。");
   const relation = { id: MindMap.topic("").id, from, to, label: "", color: 2, style: "curved" };
+  if (route.length) relation.route = route;
   change(() => { workspace.relations = [...relations, relation]; });
 }
 
@@ -2198,7 +2251,7 @@ function previewMove(gesture, x, y) {
     if (!box) continue;
     shifted.set(id, { ...box, x: box.x + x, y: box.y + y });
   }
-  MapAnnotations.updateGeometry(annotationLayer, MapAnnotations.geometry(workspace, entries, shifted));
+  MapAnnotations.updateGeometry(annotationLayer, MapAnnotations.moveGeometry(annotationShapes, positions, shifted, gesture.moving));
 }
 
 function dropZone(target, y, previous) {
@@ -2481,9 +2534,9 @@ function branchDropPlan(gesture, drop) {
   return unchanged ? null : { destination, to, side };
 }
 
-function paintDropConnections(boxes, theme) {
+function paintDropConnections(boxes, theme, movingIds) {
   drawTreeConnections(treeConnections(theme, boxes));
-  const shapes = boxes === positions ? annotationShapes : MapAnnotations.geometry(workspace, entries, boxes);
+  const shapes = movingIds ? MapAnnotations.moveGeometry(annotationShapes, positions, boxes, movingIds) : annotationShapes;
   MapAnnotations.updateGeometry(annotationLayer, shapes);
 }
 
@@ -2515,6 +2568,7 @@ function animateDropLayout(from) {
   const duration = 125;
   const started = performance.now();
   const frameBoxes = new Map(boxes);
+  const movingIds = new Set(moving.map(({ id }) => id));
   const motion = { moving, frame: 0 };
   dropMotion = motion;
   board.setAttribute("data-drop-motion", "");
@@ -2534,7 +2588,7 @@ function animateDropLayout(from) {
       if (toggle) toggle.style.translate = offset;
       frameBoxes.set(id, { ...end, x: end.x + x, y: end.y + y });
     }
-    paintDropConnections(frameBoxes, theme);
+    paintDropConnections(frameBoxes, theme, movingIds);
     motion.frame = requestAnimationFrame(paint);
   }
   paint(started);
@@ -2639,7 +2693,7 @@ nodeLayer.addEventListener("click", (event) => {
   if (!node || event.target.closest(".topic-resize")) return;
   closeAnnotation();
   if (relationSource !== undefined) {
-    chooseRelationTopic(node.dataset.id);
+    chooseRelationTopic(node.dataset.id, event.detail > 0 && event.pointerType !== "touch");
     return;
   }
   if (event.shiftKey) {
@@ -3390,7 +3444,6 @@ async function boot() {
       try {
         const legacy = restoreLocal();
         if (legacy.persisted) await migrateLegacyToFiles(legacy);
-        else await createMapFile(MindMap.example());
       } catch (error) {
         toast(`初始化 data 文件夹失败：${error.message}`);
       }
