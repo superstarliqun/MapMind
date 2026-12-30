@@ -1715,6 +1715,12 @@ function renderLibrary() {
       else openBelow(entry);
     };
     entry.onkeydown = (event) => {
+      if (event.key === "Delete" || event.key === "Backspace") {
+        if (inTrash) return;
+        event.preventDefault();
+        trashLibraryEntry(id);
+        return;
+      }
       if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
       event.preventDefault();
       openBelow(entry);
@@ -1829,9 +1835,6 @@ libraryContext.addEventListener("keydown", (event) => {
     event.stopPropagation();
     hideLibraryContext(true);
   }
-});
-libraryContext.addEventListener("focusout", (event) => {
-  if (event.relatedTarget && !libraryContext.contains(event.relatedTarget)) hideLibraryContext();
 });
 libraryHome.addEventListener("scroll", () => hideLibraryContext());
 window.addEventListener("resize", () => hideLibraryContext());

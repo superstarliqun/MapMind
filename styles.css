@@ -353,6 +353,15 @@ button.library-entry:hover { color: #efdcf3; }
 .library-file, .library-time { color: var(--library-muted); font-size: 12px; }
 .library-time { font-variant-numeric: tabular-nums; }
 .library-more { display: none; }
+.library-row:hover .library-more,
+.library-row:focus-within .library-more {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 34px;
+  padding: 0;
+  color: var(--library-muted);
+}
 .library-context { position: fixed; z-index: 4; display: grid; gap: 2px; width: min(222px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; padding: 5px; border: 1px solid #504a54; border-radius: 9px; background: #303036; box-shadow: var(--shadow); }
 .library-home .library-context .button { width: 100%; justify-content: flex-start; min-height: 31px; height: auto; padding: 6px 8px; border-color: transparent; font-size: 13px; text-align: left; white-space: normal; }
 .library-context details { color: var(--library-muted); font-size: 12px; }
