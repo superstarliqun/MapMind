@@ -22,6 +22,7 @@ swiftc -O \
   "$SRC/MapMindWebView.swift"
 
 cp "$SRC/Info.plist" "$OUT/Contents/Info.plist"
+cp "$ROOT/desktop/assets/zhixu-icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
 cp "$ROOT/server.mjs" "$ROOT/index.html" "$ROOT/styles.css" \
    "$ROOT/model.js" "$ROOT/annotations.js" "$ROOT/map-export.js" \
    "$ROOT/app.js" "$OUT/Contents/Resources/Web/"
