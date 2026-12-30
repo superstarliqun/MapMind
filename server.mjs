@@ -376,7 +376,7 @@ if (isMain) {
   const dataDir = args.dataDir || process.env.DATA_DIR || path.join(rootDir, "data");
   const server = await createFileServer({ dataDir });
   server.listen(port, "127.0.0.1", () => {
-    console.log(`枝序已启动：http://127.0.0.1:${port}/`);
+    console.log(`枝序已启动：http://127.0.0.1:${server.address().port}/`);
     console.log(`导图数据目录：${path.resolve(dataDir)}`);
   });
 }

@@ -4,9 +4,10 @@
 
 ## 使用
 
-1. 用 Xcode 打开 `swiftui/MapMind.xcodeproj`，选择 `MapMind` scheme，直接运行（需 macOS 13+ 和 Xcode）。
-2. 构建阶段会自动把根目录的 `server.mjs`、`index.html`、`styles.css`、`model.js`、`annotations.js`、`map-export.js`、`app.js` 复制到 app bundle 的 `Contents/Resources/Web`；Swift 优先使用这份内置资源。
-3. 从源码目录直接运行时（例如 `swiftc` 编译出的可执行文件放在仓库内），壳会自动向上查找 `server.mjs`。
+1. 无需 Xcode：在仓库根目录执行 `./swiftui/build.sh`，使用系统自带的 CommandLineTools（`swiftc` + `codesign`）生成并临时签名 `swiftui/build/MapMind.app`，双击即可运行（需 macOS 13+ 和 Node.js）。也可传入自定义输出路径：`./swiftui/build.sh /path/to/MapMind.app`。
+2. 或用 Xcode 打开 `swiftui/MapMind.xcodeproj`，选择 `MapMind` scheme 运行（需完整 Xcode）。
+3. 构建时会自动把根目录的 `server.mjs`、`index.html`、`styles.css`、`model.js`、`annotations.js`、`map-export.js`、`app.js` 复制到 app bundle 的 `Contents/Resources/Web`；Swift 优先使用这份内置资源。
+4. 从源码目录直接运行时（例如 `swiftc` 编译出的可执行文件放在仓库内），壳会自动向上查找 `server.mjs`。
 
 也可以通过环境变量指定路径：`MAPMIND_ROOT`（项目根目录）、`MAPMIND_NODE`（Node 可执行文件）。未设置时会自动在 `PATH`、`/opt/homebrew/bin`、`/usr/local/bin` 和 `~/.nvm/versions/node/*/bin` 中查找 `node`。
 
