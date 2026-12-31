@@ -1248,7 +1248,7 @@ async function runMainFlow(browser, baseUrl) {
     assert.deepEqual(await childMarker.evaluate((node) => {
       const style = getComputedStyle(node);
       return [style.fill, style.strokeDasharray, getComputedStyle(node.previousElementSibling).stroke];
-    }), ["rgb(255, 155, 91)", "none", "rgb(255, 155, 91)"]);
+    }), ["rgb(134, 179, 230)", "none", "rgb(134, 179, 230)"]);
     assert.deepEqual(await branch.boundingBox(), draggedBox);
     assert.deepEqual(await canvasLayout(), childOriginal);
     await page.mouse.move(60, 160);
@@ -1851,37 +1851,29 @@ async function testFileStorage(browser, baseUrl, dataDir) {
     assert.notEqual(importedFile, initialFile);
 
     await page.locator("#open-library").click();
-    await libraryAction(library, "导入新文件", "复制");
-    await page.waitForFunction(() => document.querySelector('input[aria-label="导图名称"]').value === "导入新文件 副本");
-    await waitForFileCount(5);
-    const copiedFile = (await jsonFiles()).find((file) => !filesAfterImport.includes(file));
-    assert.ok(copiedFile);
-    assert.equal((await readJson(copiedFile)).title, "导入新文件 副本");
-
-    await page.locator("#open-library").click();
     await libraryAction(library, "外部放入", "重命名");
-    const renameDialog = page.getByRole("dialog", { name: "重命名导图" });
-    await renameDialog.getByRole("textbox").fill("外部改名");
-    await renameDialog.getByRole("button", { name: "保存名称", exact: true }).click();
+    const renameInput = library.getByRole("textbox", { name: "导图名称" });
+    await renameInput.fill("外部改名");
+    await renameInput.press("Enter");
     await waitForSavedTitle("external.json", "外部改名");
-    await renameDialog.waitFor({ state: "hidden" });
+    await library.getByRole("button", { name: "外部改名", exact: true }).waitFor();
 
-    await libraryAction(library, "导入新文件 副本", "移至回收站");
+    await libraryAction(library, "导入新文件", "删除");
     await page.getByText("已移至回收站。").waitFor();
-    await waitForFileCount(4);
-    assert.ok(!(await jsonFiles()).includes(copiedFile));
-    assert.ok((await jsonFiles(path.join(dataDir, ".trash"))).includes(copiedFile));
+    await waitForFileCount(3);
+    assert.ok(!(await jsonFiles()).includes(importedFile));
+    assert.ok((await jsonFiles(path.join(dataDir, ".trash"))).includes(importedFile));
     await library.getByRole("button", { name: "回收站", exact: true }).click();
-    await libraryAction(library, "导入新文件 副本", "恢复");
+    await libraryAction(library, "导入新文件", "恢复");
     await page.getByText("已恢复导图。").waitFor();
     const deadline = Date.now() + 8000;
-    while (Date.now() < deadline && (await jsonFiles()).length !== 5) {
+    while (Date.now() < deadline && (await jsonFiles()).length !== 4) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    assert.equal((await jsonFiles()).length, 5);
-    assert.ok((await jsonFiles()).includes(copiedFile));
+    assert.equal((await jsonFiles()).length, 4);
+    assert.ok((await jsonFiles()).includes(importedFile));
     assert.deepEqual(errors, []);
-    console.log("通过：data 目录自动读取、新建生成新 JSON、自动保存、外部文件、导入复制、重命名与回收站");
+    console.log("通过：data 目录自动读取、新建生成新 JSON、自动保存、外部文件、导入、重命名与回收站");
   } finally {
     await page.close();
   }
@@ -1957,7 +1949,7 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     await map("首页验收").waitFor();
 
     for (const name of ["文公系统", "首页验收"]) {
-      await libraryAction(home, name, "移至回收站");
+      await libraryAction(home, name, "删除");
       await libraryRow(home, name).waitFor({ state: "hidden" });
     }
     await page.reload();
@@ -1971,9 +1963,9 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     await page.goForward();
     await libraryAction(home, "首页验收", "恢复");
     await libraryRow(home, "首页验收").waitFor({ state: "hidden" });
-    await map("最近编辑").click();
+    await map("我的思维").click();
     await page.reload();
-    assert.equal(await map("最近编辑").getAttribute("aria-pressed"), "true");
+    assert.equal(await map("我的思维").getAttribute("aria-pressed"), "true");
     await map("首页验收").waitFor();
     await page.goto(new URL("?missing=1#map=missing.json", baseUrl).href);
     await map("首页验收").waitFor();
@@ -1992,20 +1984,15 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     await libraryRow(home, "文公系统").waitFor({ state: "detached" });
     assert.ok(await map("清空回收站").isHidden());
 
-    await map("最近编辑").click();
+    await map("我的思维").click();
     await map("新建导图").click();
     await title.fill("文公系统");
     await title.press("Enter");
     await page.getByRole("button", { name: "打开我的导图" }).click();
-    const sort = home.getByRole("combobox", { name: "排序" });
     const visibleTitles = () => home.locator(".library-entry-details strong").allTextContents();
     assert.deepEqual(await visibleTitles(), ["文公系统", "首页验收"]);
-    await sort.selectOption("name");
-    assert.deepEqual(await visibleTitles(), ["首页验收", "文公系统"]);
-    await sort.selectOption("modified");
-    assert.deepEqual(await visibleTitles(), ["文公系统", "首页验收"]);
     for (const name of ["文公系统", "首页验收"]) {
-      await libraryAction(home, name, "移至回收站");
+      await libraryAction(home, name, "删除");
       await libraryRow(home, name).waitFor({ state: "hidden" });
     }
     await map("回收站").click();
@@ -2019,7 +2006,7 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     assert.ok(await map("清空回收站").isHidden());
     await page.reload();
     await home.getByText("回收站为空。").waitFor();
-    await map("最近编辑").click();
+    await map("我的思维").click();
     await home.getByText("还没有导图，可以新建或导入 JSON。").waitFor();
     assert.deepEqual(errors, []);
     console.log(`通过：${browserStorage ? "浏览器存储" : "本地文件"}导图库首页、搜索、恢复、永久删除和清空后刷新`);
@@ -2147,7 +2134,7 @@ async function testBranchInsertion(browser, baseUrl) {
       if (upperBox && lowerBox) {
         assert.ok(box.y >= upperBox.y + upperBox.height && box.y + box.height <= lowerBox.y);
       }
-      assert.equal(await marker.evaluate((node) => getComputedStyle(node).fill), "rgb(255, 155, 91)");
+      assert.equal(await marker.evaluate((node) => getComputedStyle(node).fill), "rgb(134, 179, 230)");
       assert.ok(Math.abs(link.startX - parentEdge) < 1);
       assert.ok(Math.abs(link.endX - (side === "right" ? box.x : box.x + box.width)) < 1);
       assert.ok(Math.abs(link.endY - (box.y + box.height / 2)) < 1);

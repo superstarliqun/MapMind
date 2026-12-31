@@ -1,7 +1,7 @@
 {
   "name": "zhixu-mind-map",
   "productName": "MapMind",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "MapMind 本地思维导图编辑器",
   "type": "module",

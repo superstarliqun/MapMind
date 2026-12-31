@@ -400,6 +400,8 @@ private final class FileLibrary {
             if request.method == "GET" {
                 var result = try listing(dataDirectory)
                 result["initialized"] = exists(marker)
+                result["directory"] = dataDirectory.standardizedFileURL.path
+                result["trashDirectory"] = trash.standardizedFileURL.path
                 return try .json(200, result)
             }
             try require(request, "POST")

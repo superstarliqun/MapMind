@@ -202,7 +202,12 @@ async function handleApi(request, response, url, dataDir, trashDir) {
   if (pathname === "/api/maps") {
     if (method === "GET") {
       const listing = await listDirectory(dataDir);
-      sendJson(response, 200, { ...listing, initialized: await pathExists(initializedMarker) });
+      sendJson(response, 200, {
+        ...listing,
+        initialized: await pathExists(initializedMarker),
+        directory: dataDir,
+        trashDirectory: trashDir,
+      });
       return;
     }
     if (method === "POST") {

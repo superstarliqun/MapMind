@@ -41,7 +41,6 @@ let displayedZoom;
 let library: any = createEmptyLibrary();
 let activeId = null;
 let listingRevision = 0;
-let renameId;
 let libraryContextTrigger;
 let pendingTrashDeletion;
 let workspace = null;
@@ -82,6 +81,7 @@ function createEmptyLibrary() {
   return {
     documents: new Map(), trash: new Map(), modified: new Map(),
     meta: new Map(), trashMeta: new Map(), invalid: [], trashInvalid: [],
+    directory: "", trashDirectory: "",
   };
 }
 
@@ -181,6 +181,14 @@ function applyFileListing(list, trashList, { reset = false } = {}) {
   }
   library.invalid = Array.isArray(list.invalid) ? list.invalid : [];
   library.trashInvalid = Array.isArray(trashList.invalid) ? trashList.invalid : [];
+  library.directory = typeof list.directory === "string" ? list.directory : "";
+  library.trashDirectory = typeof list.trashDirectory === "string" ? list.trashDirectory : "";
+}
+
+function joinLibraryPath(directory: string, name: string) {
+  if (!directory) return name;
+  const separator = directory.includes("\\") && !directory.includes("/") ? "\\" : "/";
+  return directory.endsWith("/") || directory.endsWith("\\") ? `${directory}${name}` : `${directory}${separator}${name}`;
 }
 
 async function refreshFileLibrary() {
@@ -1474,18 +1482,6 @@ async function openLibraryEntry(id) {
   }
 }
 
-async function duplicateLibraryEntry(id) {
-  try {
-    const source = id === activeId ? workspace : fileMode ? await readMapDocument(id) : library.documents.get(id);
-    if (!source) return;
-    const copy = MindMap.clone(source);
-    copy.title = `${source.title.slice(0, 57)} 副本`;
-    await createAndOpen(copy);
-  } catch (error) {
-    toast(`复制导图失败：${error.message}`);
-  }
-}
-
 async function trashLibraryEntry(id) {
   if (!fileMode) {
     const map = library.documents.get(id);
@@ -1654,21 +1650,81 @@ async function renameLibraryEntry(id, title) {
   }
 }
 
+function startLibraryRename(id, title) {
+  const entry: any = Array.from($("library-list").querySelectorAll(".library-entry"))
+    .find((node: any) => node.dataset.id === id);
+  if (!entry) return;
+  const editing = document.createElement("div");
+  editing.className = "library-entry library-entry-editing";
+  const details = entry.querySelector(".library-entry-details").cloneNode(true);
+  const name = details.querySelector("strong");
+  const input = document.createElement("input");
+  input.className = "library-rename-input";
+  input.value = title;
+  input.maxLength = 60;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "导图名称");
+  name.replaceWith(input);
+  editing.append(details);
+  entry.replaceWith(editing);
+  const fit = () => {
+    const style = getComputedStyle(input);
+    const probe = document.createElement("span");
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-family:${style.fontFamily};font-size:${style.fontSize};font-weight:${style.fontWeight};letter-spacing:${style.letterSpacing};`;
+    probe.textContent = input.value || " ";
+    details.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    const max = details.clientWidth || width;
+    input.style.width = `${Math.min(Math.max(width + 16, 44), max)}px`;
+  };
+  fit();
+  input.oninput = fit;
+  input.focus();
+  input.select();
+  let finished = false;
+  const restore = () => {
+    if (editing.isConnected) editing.replaceWith(entry);
+  };
+  const finish = async (commit) => {
+    if (finished) return;
+    finished = true;
+    const next = input.value.trim();
+    if (!commit || !next || next === title) {
+      restore();
+      return;
+    }
+    if (await renameLibraryEntry(id, next)) renderLibrary();
+    else restore();
+  };
+  input.onkeydown = (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(false);
+    }
+  };
+  input.onblur = () => finish(true);
+}
+
 function renderLibrary() {
   hideLibraryContext();
   const list = $("library-list");
   const inTrash = location.hash === trashRoute;
   $("library-maps").setAttribute("aria-pressed", String(!inTrash));
   $("library-trash").setAttribute("aria-pressed", String(inTrash));
-  $("library-location").textContent = inTrash ? "回收站" : "最近编辑";
+  $("library-location").textContent = inTrash ? "回收站" : "我的思维";
   const query = $("library-query").value.trim().toLocaleLowerCase();
   const entries = libraryEntries(inTrash);
-  const byName = $("library-sort").value === "name";
   const compareName = (a, b) => libraryNameOrder.compare(a.title, b.title);
   $("library-trash-more").hidden = !inTrash || !(entries.length || library.trashInvalid.length);
   const maps = entries.filter(({ title }) => title.toLocaleLowerCase().includes(query))
-    .sort(byName ? (a, b) => compareName(a, b) || b.modified - a.modified
-      : (a, b) => b.modified - a.modified || compareName(a, b));
+    .sort((a, b) => b.modified - a.modified || compareName(a, b));
   $("library-count").textContent = query ? `找到 ${maps.length} 张导图，共 ${entries.length} 张` : `${entries.length} 张导图`;
   $("library-columns").hidden = maps.length === 0;
   list.replaceChildren();
@@ -1677,6 +1733,7 @@ function renderLibrary() {
     row.className = "library-row";
     const entry: any = document.createElement(inTrash ? "div" : "button");
     entry.className = "library-entry";
+    entry.dataset.id = id;
     entry.title = title;
     if (!inTrash) {
       entry.type = "button";
@@ -1694,8 +1751,12 @@ function renderLibrary() {
     if (fileMode) {
       const filename = document.createElement("span");
       filename.className = "library-file";
-      filename.textContent = id;
-      filename.title = id;
+      const directory = inTrash
+        ? (library.trashDirectory || joinLibraryPath(library.directory, ".trash"))
+        : library.directory;
+      const fullPath = joinLibraryPath(directory, id);
+      filename.textContent = fullPath;
+      filename.title = fullPath;
       details.append(filename);
     }
     entry.append(details);
@@ -1782,14 +1843,8 @@ function openLibraryContext({ id, title, inTrash }: any = {}, trigger: any, x: n
     action("恢复", () => restoreTrashEntry(id));
     action("永久删除", () => confirmTrashDeletion([id], title), true);
   } else {
-    action("重命名", () => {
-      renameId = id;
-      $("library-title").value = title;
-      $("library-rename").showModal();
-      $("library-title").select();
-    });
-    action("复制", () => duplicateLibraryEntry(id));
-    action("移至回收站", () => trashLibraryEntry(id));
+    action("重命名", () => startLibraryRename(id, title));
+    action("删除", () => trashLibraryEntry(id));
     const versions = storedVersions(id);
     if (versions.length) {
       const history = document.createElement("details");
@@ -1849,15 +1904,34 @@ async function restoreLibraryVersion(id, source) {
 
 function download(blob, extension, title = workspace.title) {
   const filename = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+  const name = `${filename}.${extension}`;
+  (window as any).__mapMindDownloadName = name;
+  const nativeSave = (window as any).webkit?.messageHandlers?.mapMindSave;
+  if (nativeSave) {
+    blob.arrayBuffer().then((buffer) => {
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      const chunk = 0x8000;
+      for (let index = 0; index < bytes.length; index += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+      }
+      nativeSave.postMessage({ name, base64: btoa(binary) });
+    }).catch(() => toast("导出失败，请重试。"));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${filename}.${extension}`;
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+
+(window as any).__mapMindExportSaved = (name) => {
+  toast(`已导出：${name}`);
+};
 
 function exportDrawing() {
   const theme = MindMap.themeFor(workspace);
@@ -3134,7 +3208,6 @@ for (const button of settingsCategories.children) {
 }
 $("open-library").onclick = () => { setRoute(""); showLibrary(); };
 $("library-query").oninput = renderLibrary;
-$("library-sort").onchange = renderLibrary;
 $("library-maps").onclick = () => { setRoute(""); renderLibrary(); };
 $("library-trash").onclick = () => { setRoute(trashRoute); renderLibrary(); };
 $("library-trash").oncontextmenu = (event) => {
@@ -3183,16 +3256,6 @@ $("trash-delete-form").onsubmit = async (event) => {
 $("library-blank").onclick = async () => {
   if (await createAndOpen(MindMap.blank())) setSelection(workspace.root.id, true);
 };
-$("library-rename-cancel").onclick = () => $("library-rename").close();
-$("library-rename-form").onsubmit = async (event) => {
-  event.preventDefault();
-  const title = $("library-title").value.trim();
-  if (!title) return;
-  if (await renameLibraryEntry(renameId, title)) {
-    $("library-rename").close();
-    renderLibrary();
-  }
-};
 $("settings-layout").onchange = (event) => {
   const value = event.currentTarget.value;
   if (workspace.layout !== value) {
@@ -3237,7 +3300,14 @@ $("export-png").onclick = exportImage;
 $("export-svg").onclick = () => download(MapExport.svgBlob(exportDrawing()), "svg");
 $("export-markdown").onclick = () => download(new Blob([MapExport.markdown(workspace, entries)], { type: "text/markdown;charset=utf-8" }), "md");
 $("export-pdf").onclick = openPrintPreview;
-$("print-map").onclick = () => window.print();
+$("print-map").onclick = () => {
+  const nativePrint = (window as any).webkit?.messageHandlers?.mapMindPrint;
+  if (nativePrint) {
+    nativePrint.postMessage({});
+    return;
+  }
+  window.print();
+};
 $("print-preview").onclose = () => $("print-image").replaceChildren();
 
 $("appearance-background").onchange = (event) => changeAppearance("background", event.currentTarget.value);

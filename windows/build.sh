@@ -4,7 +4,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-"$root/dist/windows-webview2"}
 : "${WEBVIEW2_BOOTSTRAPPER:?Set WEBVIEW2_BOOTSTRAPPER to MicrosoftEdgeWebview2Setup.exe from Microsoft}"
-: "${APP_VERSION:=1.0.3}"
+: "${APP_VERSION:=1.0.4}"
 : "${MAKENSIS:=makensis}"
 : "${RSRC:=rsrc}"
 

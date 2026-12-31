@@ -22,7 +22,7 @@ npm run build
 ```
 
 - macOS：执行 `npm run desktop:mac`（即 `sh swiftui/build.sh`），使用系统 CommandLineTools 生成并临时签名 `swiftui/build/MapMind.app`，需要 macOS 13+；也可用 Xcode 打开 `swiftui/MapMind.xcodeproj` 运行。运行无需安装 Node.js。Swift 文件服务测试：先执行 `npm run build`，再运行 `python3 swiftui/tests/file_server_test.py`。
-- Windows：执行 `WEBVIEW2_BOOTSTRAPPER=/path/to/MicrosoftEdgeWebview2Setup.exe npm run desktop:win`（即 `sh windows/build.sh`），需要 Node.js 18+、Go 1.25+、NSIS 3、`rsrc` 和微软 WebView2 Evergreen Bootstrapper；`rsrc`、`makensis` 可通过 PATH 或环境变量 `RSRC`、`MAKENSIS` 指定。输出 `dist/windows-webview2/MapMind-1.0.3-x64-Setup.exe`，安装目录默认 `%LOCALAPPDATA%\Programs\MapMind-WebView2`。Go 文件服务测试可在准备 `windows/web` 后运行 `(cd windows && go test ./...)`（`web` 来自 `dist/`）。
+- Windows：执行 `WEBVIEW2_BOOTSTRAPPER=/path/to/MicrosoftEdgeWebview2Setup.exe npm run desktop:win`（即 `sh windows/build.sh`），需要 Node.js 18+、Go 1.25+、NSIS 3、`rsrc` 和微软 WebView2 Evergreen Bootstrapper；`rsrc`、`makensis` 可通过 PATH 或环境变量 `RSRC`、`MAKENSIS` 指定。输出 `dist/windows-webview2/MapMind-1.0.4-x64-Setup.exe`，安装目录默认 `%LOCALAPPDATA%\Programs\MapMind-WebView2`。Go 文件服务测试可在准备 `windows/web` 后运行 `(cd windows && go test ./...)`（`web` 来自 `dist/`）。
 
 桌面版把导图保存到系统用户数据目录下的 `data/`。默认位置为 macOS 的 `~/Library/Application Support/MapMind/data/` 和 Windows 的 `%APPDATA%\枝序\data\`。已有网页导图可以通过「导入 JSON」带入桌面版。
 

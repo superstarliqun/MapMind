@@ -46,6 +46,9 @@ type library struct {
 }
 
 func openLibrary(dataDir string) (*library, error) {
+	if absolute, err := filepath.Abs(dataDir); err == nil {
+		dataDir = absolute
+	}
 	trash := filepath.Join(dataDir, ".trash")
 	if err := os.MkdirAll(trash, 0700); err != nil {
 		return nil, err
@@ -315,8 +318,10 @@ func (l *library) handle(w http.ResponseWriter, r *http.Request) (int, any, erro
 			_, markerErr := os.Stat(l.marker)
 			return 200, struct {
 				listing
-				Initialized bool `json:"initialized"`
-			}{result, markerErr == nil}, nil
+				Initialized    bool   `json:"initialized"`
+				Directory      string `json:"directory"`
+				TrashDirectory string `json:"trashDirectory"`
+			}{result, markerErr == nil, l.active, l.trash}, nil
 		case "POST":
 			raw, err := readMapBody(w, r)
 			if err != nil {
