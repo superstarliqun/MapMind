@@ -1,9 +1,9 @@
 {
   "name": "zhixu-mind-map",
-  "productName": "枝序",
-  "version": "1.0.2",
+  "productName": "MapMind",
+  "version": "1.0.3",
   "private": true,
-  "description": "枝序本地思维导图编辑器",
+  "description": "MapMind 本地思维导图编辑器",
   "type": "module",
   "scripts": {
     "dev": "vite",

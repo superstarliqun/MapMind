@@ -1,6 +1,6 @@
-# 枝序 · 思维导图
+# MapMind · 思维导图
 
-枝序是一个面向个人使用的思维导图编辑器，提供网页和桌面运行方式。首次打开时导图库为空，可以新建空白导图或导入 JSON。交互参考 GitMind 的主题层级、画布操作和导入导出流程。界面使用独立的深色工作区设计。
+MapMind 是一个面向个人使用的思维导图编辑器，提供网页和桌面运行方式。首次打开时导图库为空，可以新建空白导图或导入 JSON。交互参考 GitMind 的主题层级、画布操作和导入导出流程。界面使用独立的深色工作区设计。
 
 ## 界面演示
 
@@ -22,7 +22,7 @@ npm run build
 ```
 
 - macOS：执行 `npm run desktop:mac`（即 `sh swiftui/build.sh`），使用系统 CommandLineTools 生成并临时签名 `swiftui/build/MapMind.app`，需要 macOS 13+；也可用 Xcode 打开 `swiftui/MapMind.xcodeproj` 运行。运行无需安装 Node.js。Swift 文件服务测试：先执行 `npm run build`，再运行 `python3 swiftui/tests/file_server_test.py`。
-- Windows：执行 `WEBVIEW2_BOOTSTRAPPER=/path/to/MicrosoftEdgeWebview2Setup.exe npm run desktop:win`（即 `sh windows/build.sh`），需要 Node.js 18+、Go 1.25+、NSIS 3、`rsrc` 和微软 WebView2 Evergreen Bootstrapper；`rsrc`、`makensis` 可通过 PATH 或环境变量 `RSRC`、`MAKENSIS` 指定。输出 `dist/windows-webview2/MapMind-1.0.2-x64-Setup.exe`，安装目录默认 `%LOCALAPPDATA%\Programs\MapMind-WebView2`。Go 文件服务测试可在准备 `windows/web` 后运行 `(cd windows && go test ./...)`（`web` 来自 `dist/`）。
+- Windows：执行 `WEBVIEW2_BOOTSTRAPPER=/path/to/MicrosoftEdgeWebview2Setup.exe npm run desktop:win`（即 `sh windows/build.sh`），需要 Node.js 18+、Go 1.25+、NSIS 3、`rsrc` 和微软 WebView2 Evergreen Bootstrapper；`rsrc`、`makensis` 可通过 PATH 或环境变量 `RSRC`、`MAKENSIS` 指定。输出 `dist/windows-webview2/MapMind-1.0.3-x64-Setup.exe`，安装目录默认 `%LOCALAPPDATA%\Programs\MapMind-WebView2`。Go 文件服务测试可在准备 `windows/web` 后运行 `(cd windows && go test ./...)`（`web` 来自 `dist/`）。
 
 桌面版把导图保存到系统用户数据目录下的 `data/`。默认位置为 macOS 的 `~/Library/Application Support/MapMind/data/` 和 Windows 的 `%APPDATA%\枝序\data\`。已有网页导图可以通过「导入 JSON」带入桌面版。
 
@@ -59,7 +59,7 @@ npm start
 - 默认的「圆角折线」让同一父主题下同一侧的子主题共用一段主干。拖动子主题后，连线会随位置重新计算。
 - 在「导图设置 → 主题」中可选择预设，再单独调整背景色、画布网格、水平与垂直间距。设置按导图保存，「恢复默认外观」会清除本图的自定义值并保留所选预设。
 - 点击父主题下方的「−」可收起子节点。收起后显示隐藏数量，再点一次即可展开。每张导图的折叠状态随视图保存。
-- 「导出」提供 JSON、PNG、SVG、Markdown 和 PDF 打印。SVG、PNG 和打印保留背景、布局与关系线，即使某些分支在画布中折叠也会完整导出。Markdown 保留主题层级大纲、备注和标注文字。选择「PDF 打印」后，在预览中点击「打印 / 另存 PDF」，再使用浏览器的 PDF 保存选项。导入支持枝序版本 1 的 JSON，导入结果会另存为一张导图；旧文件中的分支概括字段会被忽略。
+- 「导出」提供 JSON、PNG、SVG、Markdown 和 PDF 打印。SVG、PNG 和打印保留背景、布局与关系线，即使某些分支在画布中折叠也会完整导出。Markdown 保留主题层级大纲、备注和标注文字。选择「PDF 打印」后，在预览中点击「打印 / 另存 PDF」，再使用浏览器的 PDF 保存选项。导入支持 MapMind 版本 1 的 JSON，导入结果会另存为一张导图；旧文件中的分支概括字段会被忽略。
 
 ## 需求与技术选择
 

@@ -1,7 +1,11 @@
+<script setup lang="ts">
+import brandIcon from "../../../assets/icons/zhixu-icon.ico";
+</script>
+
 <template>
   <main id="library-home" class="library-home" aria-label="我的导图" tabindex="-1" aria-busy="true" hidden>
     <aside class="library-sidebar" aria-label="导图库导航">
-      <div class="library-brand">枝序</div>
+      <div class="library-brand"><img class="library-brand-icon" :src="brandIcon" alt="" aria-hidden="true" />MapMind</div>
       <nav class="library-navigation" aria-label="导图库分类">
         <span class="library-nav-label" aria-hidden="true">导图库</span>
         <button class="button" type="button" id="library-maps" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg>最近编辑</button>

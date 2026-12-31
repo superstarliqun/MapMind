@@ -89,7 +89,7 @@ func validate(raw json.RawMessage) (string, error) {
 	}
 	var version float64
 	if err := json.Unmarshal(doc["version"], &version); err != nil || version != 1 {
-		return "", fail(400, "仅支持枝序版本 1 的导图 JSON。")
+		return "", fail(400, "仅支持 MapMind 版本 1 的导图 JSON。")
 	}
 	var title string
 	if err := json.Unmarshal(doc["title"], &title); err != nil ||

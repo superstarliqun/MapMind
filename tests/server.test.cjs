@@ -49,7 +49,7 @@ test("自动创建 data 目录并支持创建、读取、列表和更新导图�
   assert.deepEqual(await fs.readdir(dataDir), [".trash"]);
   const index = await fetch(`${instance.base}/`);
   assert.equal(index.status, 200);
-  assert.match(await index.text(), /枝序/);
+  assert.match(await index.text(), /MapMind/);
   assert.equal((await fetch(`${instance.base}/data/secret.json`)).status, 404);
 
   const empty = await json(await fetch(`${instance.base}/api/maps`));

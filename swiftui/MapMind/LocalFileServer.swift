@@ -319,7 +319,7 @@ private final class FileLibrary {
     private func validate(_ value: Any) throws -> [String: Any] {
         guard let doc = value as? [String: Any] else { throw ServiceError(400, "导图文档必须是 JSON 对象。") }
         guard let version = doc["version"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(),
-              version.doubleValue == 1 else { throw ServiceError(400, "仅支持枝序版本 1 的导图 JSON。") }
+              version.doubleValue == 1 else { throw ServiceError(400, "仅支持 MapMind 版本 1 的导图 JSON。") }
         guard let title = doc["title"] as? String, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               title.utf16.count <= 60 else { throw ServiceError(400, "导图标题无效。") }
         guard let layout = doc["layout"] as? String, ["right", "balanced"].contains(layout) else {

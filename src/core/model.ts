@@ -188,7 +188,7 @@ export const MindMap = (() => {
     const doc = JSON.parse(source);
     if (doc?.version !== 1 || typeof doc.title !== "string" || !doc.title.trim() || doc.title.length > 60 ||
         !["right", "balanced"].includes(doc.layout)) {
-      throw new Error("请选择有效的枝序导图 JSON 文件。");
+      throw new Error("请选择有效的 MapMind 导图 JSON 文件。");
     }
     const lineStyle = doc.lineStyle === undefined ? defaultLineStyle : doc.lineStyle;
     if (!validLineStyle(lineStyle)) throw new Error("导图中的连线样式无效。");

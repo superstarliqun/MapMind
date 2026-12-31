@@ -45,7 +45,7 @@ function validateDocument(doc) {
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
     throw httpError(400, "导图文档必须是 JSON 对象。");
   }
-  if (doc.version !== 1) throw httpError(400, "仅支持枝序版本 1 的导图 JSON。");
+  if (doc.version !== 1) throw httpError(400, "仅支持 MapMind 版本 1 的导图 JSON。");
   if (typeof doc.title !== "string" || !doc.title.trim() || doc.title.length > 60) {
     throw httpError(400, "导图标题无效。");
   }
@@ -387,7 +387,7 @@ if (isMain) {
   const dataDir = args.dataDir || process.env.DATA_DIR || path.join(rootDir, "data");
   const server = await createFileServer({ dataDir });
   server.listen(port, "127.0.0.1", () => {
-    console.log(`枝序已启动：http://127.0.0.1:${server.address().port}/`);
+    console.log(`MapMind 已启动：http://127.0.0.1:${server.address().port}/`);
     console.log(`导图数据目录：${path.resolve(dataDir)}`);
   });
 }

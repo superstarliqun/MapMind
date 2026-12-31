@@ -1942,7 +1942,7 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
       assert.equal(await page.locator("#workspace").isVisible(), false);
       await page.waitForFunction(() => document.getElementById("reload-preview").naturalWidth > 0);
       assert.ok(await preview.isVisible());
-      assert.equal(await page.title(), "首页验收 · 枝序");
+      assert.equal(await page.title(), "首页验收 · MapMind");
       const snapshot = await preview.getAttribute("src");
       assert.ok(decodeURIComponent(snapshot).includes(transform));
     } finally {
@@ -1978,7 +1978,7 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     await page.goto(new URL("?missing=1#map=missing.json", baseUrl).href);
     await map("首页验收").waitFor();
     assert.equal(new URL(page.url()).hash, "");
-    assert.equal(await page.title(), "我的导图 · 枝序");
+    assert.equal(await page.title(), "我的导图 · MapMind");
 
     await map("回收站").click();
     const confirmation = page.locator("#trash-delete");

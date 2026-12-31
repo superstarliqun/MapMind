@@ -414,7 +414,7 @@ function render({ nodeMove = false } = {}) {
     $("document-title").value = workspace.title;
     $("window-document-title").textContent = workspace.title;
     $("settings-layout").value = workspace.layout;
-    document.title = `${workspace.title} · 枝序`;
+    document.title = `${workspace.title} · MapMind`;
   }
   MindMap.reconcileAnnotations(workspace, entries);
   selectedIds = new Set([...selectedIds].filter((id) => entries.has(id)));
@@ -1437,7 +1437,7 @@ function showLibrary() {
   }
   $("workspace").hidden = true;
   libraryHome.hidden = false;
-  document.title = "我的导图 · 枝序";
+  document.title = "我的导图 · MapMind";
   renderLibrary();
   libraryHome.focus({ preventScroll: true });
   if (fileMode && document.documentElement.dataset.ready === "true") refreshFileLibrary().catch(() => {});
@@ -1729,13 +1729,6 @@ function renderLibrary() {
       event.preventDefault();
       openBelow(entry);
     };
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "button library-more";
-    more.textContent = "⋯";
-    more.setAttribute("aria-label", `导图操作 ${title}`);
-    more.onclick = () => openBelow(more);
-    row.append(more);
     list.append(row);
   }
   const empty = $("library-empty");
