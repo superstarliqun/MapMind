@@ -1931,7 +1931,7 @@ async function testLibraryHome(browser, baseUrl, browserStorage) {
     const preview = page.locator("#reload-preview");
     let releaseApp;
     const appPaused = new Promise((resolve) => { releaseApp = resolve; });
-    await page.route("**/app.js", async (route) => {
+    await page.route("**/assets/controller.js", async (route) => {
       await appPaused;
       await route.continue();
     }, { times: 1 });

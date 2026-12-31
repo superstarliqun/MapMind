@@ -10,6 +10,7 @@
 		A10000000000000000000001 /* MapMindApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* MapMindApp.swift */; };
 		A10000000000000000000002 /* BackendService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* BackendService.swift */; };
 		A10000000000000000000003 /* MapMindWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* MapMindWebView.swift */; };
+		A10000000000000000000006 /* LocalFileServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* LocalFileServer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -18,6 +19,7 @@
 		A20000000000000000000003 /* MapMindWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapMindWebView.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000005 /* MapMind.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MapMind.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000006 /* LocalFileServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFileServer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -45,6 +47,7 @@
 				A20000000000000000000001 /* MapMindApp.swift */,
 				A20000000000000000000002 /* BackendService.swift */,
 				A20000000000000000000003 /* MapMindWebView.swift */,
+				A20000000000000000000006 /* LocalFileServer.swift */,
 				A20000000000000000000004 /* Info.plist */,
 			);
 			path = MapMind;
@@ -129,22 +132,18 @@
 			files = (
 			);
 			inputPaths = (
-				"$(SRCROOT)/../server.mjs",
 				"$(SRCROOT)/../index.html",
-				"$(SRCROOT)/../styles.css",
-				"$(SRCROOT)/../model.js",
-				"$(SRCROOT)/../annotations.js",
-				"$(SRCROOT)/../map-export.js",
-				"$(SRCROOT)/../app.js",
-				"$(SRCROOT)/../desktop/assets/zhixu-icon.icns",
+				"$(SRCROOT)/../src",
+				"$(SRCROOT)/../vite.config.ts",
+				"$(SRCROOT)/../assets/icons/zhixu-icon.icns",
 			);
 			name = "Copy Resources";
 			outputPaths = (
-				"$(CONTENTS_FOLDER_PATH)/Web/server.mjs",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Web/index.html",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nROOT=\"${SRCROOT}/..\"\nDEST=\"${CONTENTS_FOLDER_PATH}/Web\"\nmkdir -p \"$DEST\"\ncp \"$ROOT/server.mjs\" \"$ROOT/index.html\" \"$ROOT/styles.css\" \"$ROOT/model.js\" \"$ROOT/annotations.js\" \"$ROOT/map-export.js\" \"$ROOT/app.js\" \"$DEST/\"\ncp \"$ROOT/desktop/assets/zhixu-icon.icns\" \"${CONTENTS_FOLDER_PATH}/AppIcon.icns\"\n";
+			shellScript = "set -e\nROOT=\"${SRCROOT}/..\"\nDEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Web\"\nexport PATH=\"/usr/local/bin:/opt/homebrew/bin:$PATH\"\n(cd \"$ROOT\" && npm run build)\nrm -rf \"$DEST\"\nmkdir -p \"$DEST\"\ncp -R \"$ROOT/dist/.\" \"$DEST/\"\ncp \"$ROOT/assets/icons/zhixu-icon.icns\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AppIcon.icns\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -156,6 +155,7 @@
 				A10000000000000000000001 /* MapMindApp.swift in Sources */,
 				A10000000000000000000002 /* BackendService.swift in Sources */,
 				A10000000000000000000003 /* MapMindWebView.swift in Sources */,
+				A10000000000000000000006 /* LocalFileServer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

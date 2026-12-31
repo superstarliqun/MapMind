@@ -15,17 +15,20 @@ swiftc -O \
   -sdk "$SDK" \
   -framework SwiftUI \
   -framework WebKit \
+  -framework Network \
   -framework AppKit \
   -o "$OUT/Contents/MacOS/MapMind" \
   "$SRC/MapMindApp.swift" \
   "$SRC/BackendService.swift" \
+  "$SRC/LocalFileServer.swift" \
   "$SRC/MapMindWebView.swift"
 
 cp "$SRC/Info.plist" "$OUT/Contents/Info.plist"
-cp "$ROOT/desktop/assets/zhixu-icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
-cp "$ROOT/server.mjs" "$ROOT/index.html" "$ROOT/styles.css" \
-   "$ROOT/model.js" "$ROOT/annotations.js" "$ROOT/map-export.js" \
-   "$ROOT/app.js" "$OUT/Contents/Resources/Web/"
+cp "$ROOT/assets/icons/zhixu-icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
+(cd "$ROOT" && npm run build)
+rm -rf "$OUT/Contents/Resources/Web"
+mkdir -p "$OUT/Contents/Resources/Web"
+cp -R "$ROOT/dist/." "$OUT/Contents/Resources/Web/"
 
 codesign --force --deep --sign - "$OUT"
 printf '已生成：%s\n' "$OUT"

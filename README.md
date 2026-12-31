@@ -2,26 +2,36 @@
 
 枝序是一个面向个人使用的思维导图编辑器，提供网页和桌面运行方式。首次打开时导图库为空，可以新建空白导图或导入 JSON。交互参考 GitMind 的主题层级、画布操作和导入导出流程。界面使用独立的深色工作区设计。
 
+## 界面演示
+
+| 新建导图与添加主题 | 拖拽调整分支顺序 |
+| --- | --- |
+| ![新建导图并添加主题](assets/demos/home-create.gif) | ![拖拽调整分支顺序](assets/demos/drag-reorder.gif) |
+| **绘制关系线与修改样式** | **查找与替换** |
+| ![绘制关系线与修改样式](assets/demos/relation.gif) | ![查找与替换](assets/demos/search-replace.gif) |
+
 ## 桌面应用
 
-在 macOS 或 Windows 的项目目录中，使用 Node.js 22.12 或更新版本：
+macOS 版使用 SwiftUI + WKWebView 外壳，由 Swift 提供本地文件服务；Windows x64 版使用系统 WebView2 和 Go 文件服务。两个外壳都内置同一份前端构建产物 `dist/`，导图保存格式一致，不再使用 Electron。
+
+在项目目录使用 Node.js 18 或更新版本安装依赖并构建前端：
 
 ```bash
 npm ci
-npm run desktop
+npm run build
 ```
 
-安装包会输出到 `dist/`。在 macOS 上执行 `npm run desktop:mac`，构建 Apple Silicon 和 Intel 版 `.dmg`。在 Windows 上执行 `npm run desktop:win`，构建 x64 `.exe` 安装程序。安装后可从 macOS 的「应用程序」或 Windows 的「开始」菜单直接打开枝序，使用时可离线编辑。
+- macOS：执行 `npm run desktop:mac`（即 `sh swiftui/build.sh`），使用系统 CommandLineTools 生成并临时签名 `swiftui/build/MapMind.app`，需要 macOS 13+；也可用 Xcode 打开 `swiftui/MapMind.xcodeproj` 运行。运行无需安装 Node.js。Swift 文件服务测试：先执行 `npm run build`，再运行 `python3 swiftui/tests/file_server_test.py`。
+- Windows：执行 `WEBVIEW2_BOOTSTRAPPER=/path/to/MicrosoftEdgeWebview2Setup.exe npm run desktop:win`（即 `sh windows/build.sh`），需要 Node.js 18+、Go 1.25+、NSIS 3、`rsrc` 和微软 WebView2 Evergreen Bootstrapper；`rsrc`、`makensis` 可通过 PATH 或环境变量 `RSRC`、`MAKENSIS` 指定。输出 `dist/windows-webview2/MapMind-1.0.2-x64-Setup.exe`，安装目录默认 `%LOCALAPPDATA%\Programs\MapMind-WebView2`。Go 文件服务测试可在准备 `windows/web` 后运行 `(cd windows && go test ./...)`（`web` 来自 `dist/`）。
 
-macOS 安装时保留 `Zhixu.app` 文件名，避免中文应用路径导致 GPU 初始化失败。应用显示名称仍为「枝序」。
+桌面版把导图保存到系统用户数据目录下的 `data/`。默认位置为 macOS 的 `~/Library/Application Support/MapMind/data/` 和 Windows 的 `%APPDATA%\枝序\data\`。已有网页导图可以通过「导入 JSON」带入桌面版。
 
-桌面版把导图保存到系统用户数据目录下的 `data/`。默认位置为 macOS 的 `~/Library/Application Support/枝序/data/` 和 Windows 的 `%APPDATA%\枝序\data\`。已有网页导图可以通过「导入 JSON」带入桌面版。桌面回归使用 `npm run test:desktop`，检查本地保存和退出重开后的恢复。在有 GPU 的 Mac 上，可以用 `ZHIXU_REQUIRE_GPU=1` 和 `ZHIXU_DESKTOP_EXECUTABLE` 指定打包版可执行文件，额外验证硬件加速。
+## 网页开发与启动
 
-## 网页启动
-
-在项目目录使用 Node.js 18 或更新版本运行：
+开发时执行 `npm run dev` 启动 Vite 开发服务器，并将 `/api` 代理到 `node server.mjs` 提供的 8765 端口。生产构建执行 `npm run build` 生成 `dist/`，再启动本地服务：
 
 ```bash
+npm run build
 npm start
 ```
 
@@ -55,13 +65,12 @@ npm start
 
 树形文档是主要数据结构。分支位置由主题尺寸和子树高度计算，从同一模型生成节点和连线。HTML 节点负责浏览器文本排版与键盘交互，SVG 绘制连线，Canvas 生成 PNG。编辑记录在当前文档中支持撤销和重做，保存使用零依赖 Node 服务读写 `data/` 下的 JSON 文件；纯静态部署时回退到 `localStorage`。该方案适合单人、中小规模的本地导图编辑。
 
-React Flow 适合需要大量自定义组件、自由节点和自由连线的场景。这个版本的需求集中在树形导图，因此采用原生 JavaScript，避免引入图编辑框架和构建链。
+前端使用 Vue 3 + TypeScript + Vite：`src/core/` 集中导图模型、关系线几何和导出逻辑；`src/editor/controller.ts` 以命令式方式管理画布渲染、拖拽、缩放和键盘交互；`src/ui/` 用 Vue 组件承载首页、工具栏、菜单、设置和弹窗。画布节点不使用 Vue 响应式渲染，避免大导图逐节点更新带来的开销。
 
 每张导图支持最多 500 个主题、32 层分支，导入文件大小上限为 5 MB。导图内容按文件保存在项目 `data/` 目录（回收站在 `data/.trash/`），每个文件由服务端原子写入；当前导图选择、视图位置和版本快照保存在浏览器本地，节点剪贴板在会话内保存。项目范围为单人本地文档，跨设备同步、实时协作和 GitMind 私有文件格式属于独立需求。
 
 参考 [GitMind 官网](https://gitmind.cn/) 和 [GitMind 操作教程](https://gitmind.cn/faq/how-to-use-gitmind.html)。
 
-[产品需求说明书](PRODUCT_REQUIREMENTS.md) · [测试用例与验收规程](TEST_CASES.md) · [历史功能设计](FEATURE_DESIGN.md)
 
 ## 回归与验收
 
@@ -72,6 +81,8 @@ npm ci
 npx playwright install chromium
 npm test
 ```
+
+`npm test` 会先构建 `dist/`，再运行 Vitest 核心单测、Node 文件服务测试和 Playwright 浏览器回归。
 
 可用 `APP_URL` 指定已经在运行的 `node server.mjs` 地址；需要校验 `data` 文件时同时用 `DATA_DIR` 指定对应的数据目录。若使用已安装的 Chromium，可用 `CHROMIUM_EXECUTABLE` 指定可执行文件。
 

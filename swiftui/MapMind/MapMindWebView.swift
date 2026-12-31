@@ -12,7 +12,7 @@ struct MapMindWebView: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         let macWindow = WKUserScript(
-            source: "document.documentElement.setAttribute('data-mac-window', '');",
+            source: "window.mapMindNative = true; document.documentElement.setAttribute('data-mac-window', '');",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         )
@@ -22,17 +22,19 @@ struct MapMindWebView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.autoresizingMask = [.width, .height]
+        Coordinator.activeViews.add(webView)
         webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
-        if nsView.url != url {
-            nsView.load(URLRequest(url: url))
-        }
+        if let current = nsView.url,
+           current.scheme == url.scheme && current.host == url.host && current.port == url.port { return }
+        if nsView.url != nil { nsView.load(URLRequest(url: url)) }
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        Coordinator.activeViews.remove(nsView)
         nsView.navigationDelegate = nil
         nsView.uiDelegate = nil
     }
@@ -57,6 +59,7 @@ final class DraggableWebView: WKWebView {
 
 @MainActor
 final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    static let activeViews = NSHashTable<WKWebView>.weakObjects()
     private let origin: URL
 
     init(origin: URL) {

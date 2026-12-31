@@ -6,20 +6,32 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const maxBodyBytes = 5_000_000;
 const filePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/;
+const distDir = path.join(rootDir, "dist");
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
 };
 const staticFiles = new Map([
   ["/", "index.html"],
   ["/index.html", "index.html"],
-  ["/styles.css", "styles.css"],
-  ["/model.js", "model.js"],
-  ["/annotations.js", "annotations.js"],
-  ["/map-export.js", "map-export.js"],
-  ["/app.js", "app.js"],
 ]);
+const assetPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function resolveStaticFile(pathname) {
+  const file = staticFiles.get(pathname);
+  if (file) return path.join(distDir, file);
+  if (pathname.startsWith("/assets/")) {
+    const name = pathname.slice("/assets/".length);
+    if (!assetPattern.test(name) || name.includes("..")) return null;
+    return path.join(distDir, "assets", name);
+  }
+  return null;
+}
 
 function httpError(status, message) {
   return Object.assign(new Error(message), { status });
@@ -313,15 +325,14 @@ async function serveStatic(request, response, pathname) {
     response.end("不支持请求方法。");
     return;
   }
-  const filename = staticFiles.get(pathname);
-  if (!filename) {
+  const target = resolveStaticFile(pathname);
+  if (!target) {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
     response.end("页面不存在。");
     return;
   }
-  const target = path.join(rootDir, filename);
   const content = await fs.readFile(target);
-  const type = mimeTypes[path.extname(filename)] || "application/octet-stream";
+  const type = mimeTypes[path.extname(target)] || "application/octet-stream";
   response.writeHead(200, {
     "Content-Type": type,
     "Content-Length": content.length,

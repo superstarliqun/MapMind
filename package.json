@@ -1,55 +1,34 @@
 {
   "name": "zhixu-mind-map",
   "productName": "枝序",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "枝序本地思维导图编辑器",
-  "main": "desktop/main.mjs",
+  "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
     "start": "node server.mjs",
-    "desktop": "electron .",
-    "desktop:mac": "electron-builder --mac --arm64 --x64",
-    "desktop:win": "electron-builder --win --x64",
-    "test:desktop": "node tests/desktop.cjs",
-    "test": "node --test tests/model.test.cjs tests/server.test.cjs && node tests/browser.cjs"
+    "desktop:mac": "sh swiftui/build.sh",
+    "desktop:win": "sh windows/build.sh",
+    "test:unit": "vitest run",
+    "test": "npm run build && vitest run && node --test tests/server.test.cjs && node tests/browser.cjs",
+    "test:browser": "node tests/browser.cjs",
+    "test:server": "node --test tests/server.test.cjs"
   },
   "engines": {
     "node": ">=18"
   },
-  "build": {
-    "appId": "app.zhixu.mindmap",
-    "productName": "MapMind",
-    "artifactName": "MapMind-${version}-${arch}.${ext}",
-    "files": [
-      "desktop/main.mjs",
-      "server.mjs",
-      "index.html",
-      "styles.css",
-      "model.js",
-      "annotations.js",
-      "map-export.js",
-      "app.js"
-    ],
-    "mac": {
-      "icon": "desktop/assets/zhixu-icon.icns",
-      "category": "public.app-category.productivity",
-      "target": "dmg",
-      "extendInfo": {
-        "CFBundleDisplayName": "MapMind"
-      }
-    },
-    "win": {
-      "icon": "desktop/assets/zhixu-icon.ico",
-      "target": "nsis"
-    },
-    "nsis": {
-      "installerIcon": "desktop/assets/zhixu-icon.ico",
-      "uninstallerIcon": "desktop/assets/zhixu-icon.ico"
-    }
+  "dependencies": {
+    "vue": "^3.5.22"
   },
   "devDependencies": {
-    "electron": "45.8.2",
-    "electron-builder": "26.18.0",
-    "playwright": "1.60.0"
+    "@vitejs/plugin-vue": "^6.0.1",
+    "playwright": "1.60.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vitest": "^3.2.4",
+    "vue-tsc": "^3.1.1"
   }
 }

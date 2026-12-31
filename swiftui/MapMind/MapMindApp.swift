@@ -1,4 +1,5 @@
 import SwiftUI
+@preconcurrency import WebKit
 
 @main
 struct MapMindApp: App {
@@ -21,13 +22,46 @@ struct MapMindApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         for window in NSApp.windows {
-            window.title = "枝序"
+            window.title = "MapMind"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.styleMask.insert(.fullSizeContentView)
             window.collectionBehavior.insert(.fullScreenPrimary)
             window.backgroundColor = NSColor(srgbRed: 0x17 / 255, green: 0x1a / 255, blue: 0x20 / 255, alpha: 1)
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let views = Coordinator.activeViews.allObjects
+        guard !views.isEmpty else { return .terminateNow }
+        Task { @MainActor in
+            var saved = true
+            for view in views {
+                let completed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                    view.callAsyncJavaScript(
+                        "return await window.prepareDesktopClose?.() ?? true;",
+                        arguments: [:], in: nil, in: .page
+                    ) { result in
+                        switch result {
+                        case .success(let value): continuation.resume(returning: (value as? Bool) == true)
+                        case .failure: continuation.resume(returning: false)
+                        }
+                    }
+                }
+                if !completed { saved = false }
+            }
+            if !saved {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "无法确认最近的修改已保存。"
+                alert.informativeText = "可以返回编辑器导出 JSON 备份。"
+                alert.addButton(withTitle: "返回编辑器")
+                alert.addButton(withTitle: "仍然关闭")
+                saved = alert.runModal() == .alertSecondButtonReturn
+            }
+            sender.reply(toApplicationShouldTerminate: saved)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
